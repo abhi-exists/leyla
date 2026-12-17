@@ -4,21 +4,13 @@
   "functions": {
     "api/[...path].js": {
       "maxDuration": 10,
-      "includeFiles": "{server.mjs,src/**,views/**}"
-    },
-    "api/dashboard-page.js": {
-      "maxDuration": 10,
-      "includeFiles": "{server.mjs,src/**,views/**}"
+      "includeFiles": "{server.mjs,src/**}"
     }
   },
   "rewrites": [
     {
       "source": "/dashboard",
-      "destination": "/api/dashboard-page"
-    },
-    {
-      "source": "/dashboard.html",
-      "destination": "/api/dashboard-page"
+      "destination": "/dashboard.html"
     },
     {
       "source": "/privacy",

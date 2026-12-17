@@ -141,6 +141,57 @@ function ensureSqliteColumns(sqliteDb) {
   }
 }
 
+function decodeSafe(str) {
+  try {
+    return decodeURIComponent(str);
+  } catch {
+    return str;
+  }
+}
+
+function sanitizePostgresUrl(rawUrl, stripSslMode) {
+  let s = String(rawUrl || '').trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  if (!s) return s;
+  try {
+    const parsed = new URL(s);
+    if (stripSslMode) parsed.searchParams.delete('sslmode');
+    return parsed.toString();
+  } catch {
+    const schemeIdx = s.indexOf('://');
+    if (schemeIdx > 0) {
+      const scheme = s.slice(0, schemeIdx);
+      const rest = s.slice(schemeIdx + 3);
+      const slashIdx = rest.indexOf('/');
+      const authority = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
+      const pathAndQuery = slashIdx >= 0 ? rest.slice(slashIdx) : '';
+      const atIdx = authority.lastIndexOf('@');
+      if (atIdx > 0) {
+        const creds = authority.slice(0, atIdx);
+        const hostPort = authority.slice(atIdx + 1);
+        const colonIdx = creds.indexOf(':');
+        const user = colonIdx >= 0 ? creds.slice(0, colonIdx) : creds;
+        const pass = colonIdx >= 0 ? creds.slice(colonIdx + 1) : '';
+        const encodedCreds =
+          colonIdx >= 0
+            ? `${encodeURIComponent(decodeSafe(user))}:${encodeURIComponent(decodeSafe(pass))}`
+            : encodeURIComponent(decodeSafe(user));
+        const rebuilt = `${scheme}://${encodedCreds}@${hostPort}${pathAndQuery}`;
+        try {
+          const parsed = new URL(rebuilt);
+          if (stripSslMode) parsed.searchParams.delete('sslmode');
+          return parsed.toString();
+        } catch {
+          return rebuilt;
+        }
+      }
+    }
+    return s;
+  }
+}
+
 export async function createDatabase({ databaseUrl, dataDir, dbPath }) {
   if (databaseUrl) {
     const isLocal = /localhost|127\.0\.0\.1/i.test(databaseUrl);
@@ -152,16 +203,7 @@ export async function createDatabase({ databaseUrl, dataDir, dbPath }) {
           : false;
 
     const defaultMax = process.env.VERCEL ? 3 : 10;
-    let cleanDatabaseUrl = databaseUrl;
-    if (useSsl) {
-      try {
-        const parsed = new URL(databaseUrl);
-        parsed.searchParams.delete('sslmode');
-        cleanDatabaseUrl = parsed.toString();
-      } catch {
-        // keep original string if URL parsing fails
-      }
-    }
+    const cleanDatabaseUrl = sanitizePostgresUrl(databaseUrl, !!useSsl);
     const pool = new Pool({
       connectionString: cleanDatabaseUrl,
       ssl: useSsl,

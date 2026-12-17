@@ -8,7 +8,6 @@ import { generateCompanionReply, getAiProvider } from './src/companion.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const VIEWS_DIR = path.join(__dirname, 'views');
 
 function loadEnvFile() {
   const envPath = path.join(__dirname, '.env');
@@ -1251,7 +1250,7 @@ function parseRequestUrl(req) {
 }
 
 function serveDashboardFile(req, res) {
-  const filePath = path.join(VIEWS_DIR, 'dashboard.html');
+  const filePath = path.join(PUBLIC_DIR, 'dashboard.html');
   let stat;
   try {
     stat = fs.statSync(filePath);

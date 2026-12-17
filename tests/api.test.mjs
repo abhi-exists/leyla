@@ -12,7 +12,6 @@ process.env.PORT = '0';
 
 const { default: server, db, setSupabaseVerifier } = await import('../server.mjs');
 const { default: vercelHandler } = await import('../api/[...path].js');
-const { default: dashboardPageHandler } = await import('../api/dashboard-page.js');
 const { generateCompanionReply } = await import('../src/companion.mjs');
 
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -233,8 +232,6 @@ test('Supabase Bearer token auto-provisions user and Vercel handler responds', a
 });
 
 test('Vercel catch-all handler, dummy email auth, and AI provider fallback work cleanly', async () => {
-  assert.equal(typeof dashboardPageHandler, 'function');
-
   // Dummy email signup + direct login
   const dummySignup = await fetch(BASE + '/api/auth/signup', {
     method: 'POST',
