@@ -3,53 +3,98 @@ const CRISIS_RE =
 
 const TOPIC_RULES = [
   {
-    mood: 'anxious',
-    re: /anxi|stress|worr|nervous|panic|overthink|scared|afraid|overwhelm|exam|study|deadline|pressure|heart racing/i,
+    mood: 'neutral',
+    re: /^(hi|hello|hey|namaste|good morning|good afternoon|good evening|hii+|yo|hola)\b/i,
     replies: [
-      "That sounds heavy to carry. Let's slow down together for a moment: breathe in for 4, hold for 4, and breathe out slowly for 6. What feels like the single biggest weight on your mind right now?",
-      "When everything piles up at once, your mind tries to solve tomorrow's problems tonight. You only need to take the next small step. What's the part that feels most urgent right now?",
-      "It makes sense that you're feeling tense. Drop your shoulders and unclench your jaw if you can. Would it help to break what's stressing you into one tiny thing you can control today?"
+      "Hi, I'm Leyla. I'm glad you're here—how has your day been feeling so far?",
+      "Hello! Take a slow breath and settle in. What's on your mind right now—stress, sleep, something that happened today, or just checking in?",
+      "Hey there. No need to have everything sorted out to start talking. How are you feeling in this moment?"
+    ]
+  },
+  {
+    mood: 'neutral',
+    re: /how are you|who are you|what can you do|help me|what is leyla|features/i,
+    replies: [
+      "I'm Leyla, your calm wellness companion. You can talk through whatever's weighing on you, try a quick 4-4-6 breathing or 5-4-3-2-1 grounding exercise, log your daily mood, journal privately, or find verified free Indian helplines like Tele-MANAS (14416). What would feel most useful right now?",
+      "I'm doing steady and I'm here to listen. Think of this space as a quiet corner to untangle thoughts, practise breathing, or build small daily habits. What's been taking up the most space in your head lately?"
+    ]
+  },
+  {
+    mood: 'anxious',
+    re: /breath|ground|calm down|relax|exercise|technique|panic attack|chest tight/i,
+    replies: [
+      "Let's do a quick reset right now: breathe in slowly for 4 seconds, hold gently for 4 seconds, and exhale softly for 6 seconds. Repeat that three times—you can also open the Breathe & Ground tab for the guided lamp. How does your body feel after one round?",
+      "Try the 5-4-3-2-1 grounding reset with me: name 5 things you can see, 4 things you can touch, 3 sounds you hear, 2 scents, and 1 slow sip of water or deep breath. Which sense feels easiest to notice right now?"
+    ]
+  },
+  {
+    mood: 'anxious',
+    re: /anxi|stress|worr|nervous|panic|overthink|scared|afraid|overwhelm|exam|study|deadline|pressure|heart racing|work|job|career|office/i,
+    replies: [
+      "That sounds heavy to carry. When everything piles up at once, your mind tries to solve tomorrow's problems tonight. Let's shrink it down: what is one small piece you can handle—or intentionally set down—for the next hour?",
+      "Stress and pressure can make every thought feel urgent. Drop your shoulders, unclench your jaw, and take one slow 4-4-6 breath. What's the main thing creating pressure for you right now?",
+      "You don't have to solve the whole week tonight. If you pick just one manageable step—even writing a 2-line plan or taking a 10-minute break—what would give you the most relief?"
     ]
   },
   {
     mood: 'tired',
-    re: /sleep|tired|insomnia|awake|exhaust|can'?t sleep|fatigue|burnout|burnt out|drained/i,
+    re: /sleep|tired|insomnia|awake|exhaust|can'?t sleep|fatigue|burnout|burnt out|drained|lazy|procrastinat|motivation/i,
     replies: [
-      "A tired mind gets much louder at night. If you can, dim your screen, take three slow breaths, and let yourself rest even without forcing sleep. What's still spinning in your head?",
-      "Exhaustion makes every feeling sharper. You don't have to figure everything out while you're running on empty. What has been draining your energy most this week?"
+      "A tired mind gets much louder at night. If you can, dim your screen, relax your shoulders, and try 4-7-8 breathing (in 4s, hold 7s, out 8s) without forcing sleep. What's still spinning in your head?",
+      "Exhaustion and burnout make even tiny tasks feel like climbing a hill. You don't have to push at 100% today—what's one small basic care step (water, food, rest, or stepping away from screens) you can give yourself tonight?",
+      "When energy is low, gentle action works better than self-criticism. What has been draining you most over the past few days?"
     ]
   },
   {
     mood: 'lonely',
-    re: /lonely|alone|no one|isolat|left out|nobody|disconnected|miss(ing)? someone|abandoned/i,
+    re: /lonely|alone|no one|isolat|left out|nobody|disconnected|miss(ing)? someone|abandoned|relationship|breakup|family|parents|friend/i,
     replies: [
-      "Feeling alone—even around other people—can hurt deeply. You deserve steady connection and care. What kind of support or company do you wish you had right now?",
-      "I'm glad you said that out loud here instead of holding it in alone. Who is one person in your life—even if you haven't texted in a while—who feels safe to reach out to?"
+      "Feeling disconnected or navigating strained relationships can hurt deeply. You deserve steady care and people who listen without lecturing. What happened—or what do you wish the people around you understood?",
+      "I'm glad you said that out loud here instead of holding it in alone. Who is one person in your life—even if you haven't texted in a while—who feels safe for a low-pressure check-in?",
+      "Relationship and family tension takes real emotional energy. Would it help to talk through what's weighing on you, or write down what you're feeling in your journal first?"
     ]
   },
   {
     mood: 'low',
-    re: /\bsad\b|cry|hopeless|empty|bad day|\blow\b|depress|broken|hurt|grief|miss|guilt|shame|worthless|numb/i,
+    re: /angry|anger|mad|furious|frustrat|irritat|annoy|unfair|hate/i,
     replies: [
-      "I'm really glad you told me. You don't have to put on a brave face or explain it all neatly. What was the hardest moment of today?",
+      "Frustration and anger usually mean a boundary was crossed or you've been carrying too much for too long. Before reacting, try shaking out your hands or taking three slow exhales. What triggered it today?",
+      "It makes sense to feel frustrated when things feel unfair or out of your control. Want to vent here without filtering yourself, or look at one boundary you need right now?"
+    ]
+  },
+  {
+    mood: 'low',
+    re: /\bsad\b|cry|hopeless|empty|bad day|\blow\b|depress|broken|hurt|grief|miss|guilt|shame|worthless|numb|helpline|therap|counsell/i,
+    replies: [
+      "I'm really glad you told me. You don't have to put on a brave face or explain everything neatly. What was the hardest moment of today?",
       "Heavy days take real energy just to get through. Be gentle with yourself tonight—even getting through today counts. Want to share a little more about what's hurting?",
-      "It's okay if things feel tender or foggy right now. If you've been feeling this low for more than two weeks, reaching out to a counsellor on Tele-MANAS (14416) can really help too."
+      "It's okay if things feel tender or foggy right now. If this heaviness has been lingering for two weeks or more, talking free and confidentially with a counsellor on Tele-MANAS (14416 or 1-800-891-4416) can be a real relief."
     ]
   },
   {
     mood: 'good',
-    re: /happy|great|good|excited|proud|better|relief|relieved|calm|grateful|peaceful|hopeful|thank/i,
+    re: /happy|great|good|excited|proud|better|relief|relieved|calm|grateful|peaceful|hopeful|thank|awesome|nice/i,
     replies: [
-      "That's genuinely lovely to hear. What helped create that moment today? Taking a second to notice what works helps on harder days too.",
-      "I'm really glad things feel lighter right now. Hold onto what felt steady or good today—would you like to save a quick note about it in your journal?"
+      "That's genuinely lovely to hear. Noticing what works helps build steadiness for harder days too—what helped create that lighter feeling today?",
+      "I'm really glad things feel steadier right now. Would you like to save a quick note about this moment in your journal so future-you can look back on it?",
+      "You're very welcome. Take care of yourself today, and remember this space is always here whenever you want to check in."
+    ]
+  },
+  {
+    mood: 'neutral',
+    re: /^(yes|yeah|yep|ok|okay|sure|alright|tell me more|continue|go on|what should i do|maybe|idk|not sure)\b/i,
+    replies: [
+      "Let's take it one small step at a time. Try this right now: name the single biggest thing on your mind in one short sentence, then pick one tiny 5-minute action—a glass of water, writing three lines in your journal, or three slow 4-4-6 breaths. Which feels most doable?",
+      "No rush at all. When things feel unclear, checking in with basics helps: have you had water, eaten recently, or stepped away from noise today? We can talk through whatever feels closest to the surface."
     ]
   }
 ];
 
 const GENERAL_REPLIES = [
-  "I'm here and listening. Take your time—what's been sitting on your mind most today?",
-  "Thank you for sharing that with me. How has that been affecting your energy or mood?",
-  "You don't have to edit your thoughts here. If you put how you're feeling into one honest sentence right now, what would it be?"
+  "I'm here and listening. Take your time—if you put what you're carrying right now into one honest sentence, what would it be?",
+  "Thank you for sharing that with me. How has that been affecting your mood, sleep, or energy today?",
+  "You don't have to edit your thoughts here. Would it help to talk through what happened, try a 4-4-6 breathing reset, or turn this into a short journal reflection?",
+  "That makes sense to think about. What part of this feels most within your control right now, even if it's very small?"
 ];
 
 const SYSTEM_PROMPT = `You are Leyla, a warm, calm, non-clinical mental wellness companion designed for people in India.
@@ -62,8 +107,8 @@ Guidelines:
 - If there is any hint of self-harm or immediate danger, immediately provide Tele-MANAS (14416 / 1-800-891-4416) and Emergency (112).`;
 
 export function getAiProvider() {
-  if (process.env.GEMINI_API_KEY) return 'gemini';
-  if (process.env.OPENAI_API_KEY) return 'openai';
+  if (process.env.GEMINI_API_KEY?.trim()) return 'gemini';
+  if (process.env.OPENAI_API_KEY?.trim()) return 'openai';
   return 'builtin';
 }
 
@@ -83,9 +128,7 @@ function pickNonRepeating(options, lastReply) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-async function callGemini(message, history) {
-  const apiKey = process.env.GEMINI_API_KEY;
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+async function callGeminiModel(apiKey, model, message, history) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const contents = [];
@@ -110,21 +153,44 @@ async function callGemini(message, history) {
         generationConfig: { temperature: 0.7, maxOutputTokens: 260 }
       })
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`Gemini API (${model}) returned status ${res.status}`);
+      return { text: null, status: res.status };
+    }
     const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return text || null;
-  } catch {
-    return null;
+    const text = data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text || '')
+      .join('')
+      .trim();
+    return { text: text || null, status: res.status };
+  } catch (err) {
+    console.warn(`Gemini API (${model}) error:`, err?.name || err?.message || 'failed');
+    return { text: null, status: 0 };
   } finally {
     clearTimeout(timer);
   }
 }
 
+async function callGemini(message, history) {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+
+  const primary = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+  const models = process.env.GEMINI_MODEL?.trim() ? [primary] : [primary, 'gemini-2.0-flash'];
+
+  for (const model of models) {
+    const out = await callGeminiModel(apiKey, model, message, history);
+    if (out.text) return out.text;
+    if (out.status === 401 || out.status === 403 || out.status === 429) break;
+  }
+  return null;
+}
+
 async function callOpenAI(message, history) {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!apiKey) return null;
   const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-  const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const model = process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini';
 
   const messages = [{ role: 'system', content: SYSTEM_PROMPT }];
   for (const turn of history.slice(-8)) {
@@ -152,11 +218,15 @@ async function callOpenAI(message, history) {
         max_tokens: 260
       })
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`OpenAI API (${model}) returned status ${res.status}`);
+      return null;
+    }
     const data = await res.json();
     const text = data?.choices?.[0]?.message?.content?.trim();
     return text || null;
-  } catch {
+  } catch (err) {
+    console.warn(`OpenAI API (${model}) error:`, err?.name || err?.message || 'failed');
     return null;
   } finally {
     clearTimeout(timer);
@@ -177,14 +247,14 @@ export async function generateCompanionReply(message, history = []) {
     };
   }
 
-  const provider = getAiProvider();
-  if (provider === 'gemini') {
+  if (process.env.GEMINI_API_KEY?.trim()) {
     const aiText = await callGemini(text, history);
     if (aiText) {
-      const crisisFromReply = CRISIS_RE.test(text);
-      return { reply: aiText, crisis: crisisFromReply, mood: detectedMood, provider: 'gemini' };
+      return { reply: aiText, crisis: false, mood: detectedMood, provider: 'gemini' };
     }
-  } else if (provider === 'openai') {
+  }
+
+  if (process.env.OPENAI_API_KEY?.trim()) {
     const aiText = await callOpenAI(text, history);
     if (aiText) {
       return { reply: aiText, crisis: false, mood: detectedMood, provider: 'openai' };
@@ -193,9 +263,21 @@ export async function generateCompanionReply(message, history = []) {
 
   const lastAssistant = [...history].reverse().find((m) => m.role === 'assistant')?.content || '';
   const matched = TOPIC_RULES.find((r) => r.re.test(text));
-  const reply = matched
-    ? pickNonRepeating(matched.replies, lastAssistant)
-    : pickNonRepeating(GENERAL_REPLIES, lastAssistant);
+  let reply;
+  if (matched) {
+    reply = pickNonRepeating(matched.replies, lastAssistant);
+  } else {
+    const recentUser = [...history].reverse().find((m) => m.role === 'user')?.content || '';
+    const recentMatched = recentUser ? TOPIC_RULES.find((r) => r.re.test(recentUser)) : null;
+    if (recentMatched && text.length < 80) {
+      reply = pickNonRepeating(recentMatched.replies, lastAssistant);
+    } else if (text.endsWith('?')) {
+      reply =
+        "That's a thoughtful question to sit with. I'm a supportive wellness companion rather than a clinician, so I can help you untangle how you're feeling, guide breathing or grounding exercises, or point you to free Tele-MANAS counsellors on 14416. What feels most helpful to explore right now?";
+    } else {
+      reply = pickNonRepeating(GENERAL_REPLIES, lastAssistant);
+    }
+  }
 
   return { reply, crisis: false, mood: detectedMood, provider: 'builtin' };
 }

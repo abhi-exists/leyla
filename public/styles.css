@@ -26,6 +26,7 @@
 :root[data-theme="dark"][data-tone=lilac] { --bg: #2a2250; --ink: #f7f0e4; --mu: #cbc3ec; --card: #362d63; --ln: #f7f0e436; --ac: #8d73ff; }
 
 *, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { background: var(--bg); scroll-behavior: smooth; scroll-padding-top: 90px; transition: background-color .9s; }
 html, body { overflow-x: clip; }
 body {

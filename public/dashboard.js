@@ -845,6 +845,10 @@ $('#deleteAccountBtn')?.addEventListener('click', async () => {
 async function loadDashboard() {
   try {
     const d = await api('/api/dashboard');
+    if (!d || !d.user) {
+      location.replace('/?auth=login');
+      return;
+    }
     state.user = d.user;
     state.stats = d.stats;
     state.moodEntries = d.moodEntries || [];
@@ -852,6 +856,7 @@ async function loadDashboard() {
     state.breathingSessions = d.breathingSessions || [];
     state.safetyPlan = d.safetyPlan || {};
 
+    document.body.classList.add('authed');
     renderHeaderAndKpis();
     hydrateTodayMood();
     renderMoodChart('#overviewChartBox', 7);

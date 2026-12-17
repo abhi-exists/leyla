@@ -8,6 +8,7 @@ import { generateCompanionReply, getAiProvider } from './src/companion.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const VIEWS_DIR = path.join(__dirname, 'views');
 
 function loadEnvFile() {
   const envPath = path.join(__dirname, '.env');
@@ -44,11 +45,12 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 const CONTACT_EMAIL = process.env.CONTACT_EMAIL || 'privacy@leyla.care';
 const APP_URL = process.env.APP_URL || '';
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const RAW_SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+const SUPABASE_URL = RAW_SUPABASE_URL.replace(/\/(rest|auth|storage|functions)\/v1$/i, '');
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
 const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const SUPABASE_ENABLED = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
-const GOOGLE_AUTH_ENABLED = SUPABASE_ENABLED && process.env.SUPABASE_GOOGLE_ENABLED !== 'false';
+const GOOGLE_AUTH_ENABLED = false;
 
 let dbInstance = null;
 let dbPromise = null;
@@ -424,7 +426,7 @@ async function readBody(req, limit = 1024 * 64) {
 }
 
 function validEmail(email) {
-  return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
+  return typeof email === 'string' && /^[^\s@]+@[^\s@]+$/.test(email) && email.length <= 254;
 }
 
 function validPassword(pw) {
@@ -556,8 +558,9 @@ async function handleApi(req, res, url) {
         ok: false,
         service: APP_NAME,
         db: db.mode,
-        auth: SUPABASE_ENABLED ? 'supabase' : 'local',
+        auth: 'local',
         error: 'database_unavailable',
+        errorCode: err?.code || undefined,
         message: IS_PROD ? 'Database connection failed.' : err.message,
         time: nowISO()
       });
@@ -572,17 +575,15 @@ async function handleApi(req, res, url) {
       retentionDays: RETENTION_DAYS,
       contactEmail: CONTACT_EMAIL,
       aiProvider: getAiProvider(),
-      authMode: SUPABASE_ENABLED ? 'supabase' : 'local',
-      supabaseUrl: SUPABASE_URL || null,
-      supabaseAnonKey: SUPABASE_ANON_KEY || null,
+      authMode: 'local',
+      directAuthEnabled: true,
+      supabaseUrl: null,
+      supabaseAnonKey: null,
       googleAuthEnabled: GOOGLE_AUTH_ENABLED
     });
   }
 
   if (method === 'POST' && url.pathname === '/api/auth/signup') {
-    if (SUPABASE_ENABLED) {
-      return json(res, 400, { error: 'use_supabase_auth', message: 'Use Supabase authentication.' });
-    }
     const body = await readBody(req);
     const email = String(body.email || '').toLowerCase().trim();
     const password = String(body.password || '');
@@ -642,9 +643,6 @@ async function handleApi(req, res, url) {
   }
 
   if (method === 'POST' && url.pathname === '/api/auth/login') {
-    if (SUPABASE_ENABLED) {
-      return json(res, 400, { error: 'use_supabase_auth', message: 'Use Supabase authentication.' });
-    }
     const body = await readBody(req);
     const email = String(body.email || '').toLowerCase().trim();
     const password = String(body.password || '');
@@ -1164,7 +1162,7 @@ async function handleApi(req, res, url) {
     }
   }
 
-  return json(res, 404, { error: 'not_found', message: 'API endpoint not found.', path: url.pathname });
+  return json(res, 404, { error: 'not_found', message: 'API endpoint not found.' });
 }
 
 const MIME = {
@@ -1193,7 +1191,6 @@ function serveStatic(req, res, url) {
   }
 
   if (reqPath === '/') reqPath = '/index.html';
-  else if (reqPath === '/dashboard' || reqPath === '/dashboard/') reqPath = '/dashboard.html';
   else if (reqPath === '/privacy' || reqPath === '/privacy/') reqPath = '/privacy.html';
   else if (reqPath === '/terms' || reqPath === '/terms/') reqPath = '/terms.html';
 
@@ -1237,14 +1234,61 @@ function serveStatic(req, res, url) {
   return true;
 }
 
+function parseRequestUrl(req) {
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  const rewrittenPath = url.searchParams.get('__api_path') ?? req.query?.__api_path ?? null;
+  if (rewrittenPath !== null) {
+    url.searchParams.delete('__api_path');
+    if (url.pathname === '/api/index.js' || url.pathname === '/api/index') {
+      const cleanPath = String(Array.isArray(rewrittenPath) ? rewrittenPath.join('/') : rewrittenPath).replace(/^\/+/, '');
+      url.pathname = cleanPath ? `/api/${cleanPath}` : '/api';
+    }
+  }
+  if (url.pathname.length > 5 && url.pathname.endsWith('/') && url.pathname.startsWith('/api/')) {
+    url.pathname = url.pathname.slice(0, -1);
+  }
+  return url;
+}
+
+function serveDashboardFile(req, res) {
+  const filePath = path.join(VIEWS_DIR, 'dashboard.html');
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return text(res, 404, 'Not Found');
+  }
+  res.writeHead(200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Length': stat.size,
+    'Cache-Control': 'no-store',
+    ...securityHeaders()
+  });
+  if (req.method === 'HEAD') return res.end();
+  fs.createReadStream(filePath).pipe(res);
+  return true;
+}
+
 export async function handleRequest(req, res) {
   try {
-    const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+    const url = parseRequestUrl(req);
     if (url.pathname.startsWith('/api/')) {
       return await handleApi(req, res, url);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return text(res, 405, 'Method Not Allowed');
+    }
+    if (url.pathname === '/dashboard' || url.pathname === '/dashboard/' || url.pathname === '/dashboard.html') {
+      const auth = await getAuth(req);
+      if (!auth) {
+        res.writeHead(302, {
+          Location: '/?auth=login',
+          'Cache-Control': 'no-store',
+          ...securityHeaders()
+        });
+        return res.end();
+      }
+      return serveDashboardFile(req, res);
     }
     const served = serveStatic(req, res, url);
     if (served === null) return text(res, 404, 'Not Found');

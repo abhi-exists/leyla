@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import dns from 'node:dns';
 import { DatabaseSync } from 'node:sqlite';
 import pg from 'pg';
+
+try {
+  dns.setDefaultResultOrder?.('ipv4first');
+} catch {
+  // ignore if unsupported
+}
 
 const { Pool } = pg;
 
@@ -145,8 +152,18 @@ export async function createDatabase({ databaseUrl, dataDir, dbPath }) {
           : false;
 
     const defaultMax = process.env.VERCEL ? 3 : 10;
+    let cleanDatabaseUrl = databaseUrl;
+    if (useSsl) {
+      try {
+        const parsed = new URL(databaseUrl);
+        parsed.searchParams.delete('sslmode');
+        cleanDatabaseUrl = parsed.toString();
+      } catch {
+        // keep original string if URL parsing fails
+      }
+    }
     const pool = new Pool({
-      connectionString: databaseUrl,
+      connectionString: cleanDatabaseUrl,
       ssl: useSsl,
       max: Number(process.env.PG_POOL_MAX || defaultMax),
       idleTimeoutMillis: 20_000,
@@ -161,20 +178,21 @@ export async function createDatabase({ databaseUrl, dataDir, dbPath }) {
         initPromise = (async () => {
           const client = await pool.connect();
           try {
-            for (const stmt of SCHEMA_STATEMENTS) {
-              await client.query(stmt);
-            }
-            await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`);
-            await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'local'`);
-            await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_preference TEXT NOT NULL DEFAULT 'auto'`);
-            await client.query(`ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL`);
-            await client.query(`ALTER TABLE users ALTER COLUMN salt DROP NOT NULL`);
-            await client.query(`ALTER TABLE users ALTER COLUMN consent_at DROP NOT NULL`);
-            await client.query(`ALTER TABLE users ALTER COLUMN consent_version DROP NOT NULL`);
-            await client.query(`ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT ''`);
-            await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''`);
-            await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`);
-            await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''`);
+            const migrationSql = [
+              ...SCHEMA_STATEMENTS,
+              `ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`,
+              `ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'local'`,
+              `ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_preference TEXT NOT NULL DEFAULT 'auto'`,
+              `ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL`,
+              `ALTER TABLE users ALTER COLUMN salt DROP NOT NULL`,
+              `ALTER TABLE users ALTER COLUMN consent_at DROP NOT NULL`,
+              `ALTER TABLE users ALTER COLUMN consent_version DROP NOT NULL`,
+              `ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT ''`,
+              `ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''`,
+              `ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`,
+              `ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''`
+            ].join(';\n');
+            await client.query(migrationSql);
           } finally {
             client.release();
           }

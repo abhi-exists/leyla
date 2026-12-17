@@ -72,35 +72,13 @@
   }
 
   async function signInWithEmail(email, password) {
-    const sb = await getSupabase();
-    if (sb) {
-      const { data, error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) throw new Error(error.message);
-      const me = await api('/api/me');
-      return { user: me.user, session: data.session };
-    }
-    return api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    return api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password })
+    });
   }
 
   async function signUpWithEmail({ displayName, email, password, consent }) {
-    const sb = await getSupabase();
-    if (sb) {
-      if (!consent) throw new Error('Please accept the privacy consent to create your account.');
-      const { data, error } = await sb.auth.signUp({
-        email,
-        password,
-        options: {
-          data: { display_name: displayName, consent_accepted: true },
-          emailRedirectTo: `${location.origin}/dashboard`
-        }
-      });
-      if (error) throw new Error(error.message);
-      if (!data.session) {
-        return { needsEmailConfirmation: true, user: null };
-      }
-      const me = await api('/api/me');
-      return { needsEmailConfirmation: false, user: me.user };
-    }
     const res = await api('/api/auth/signup', {
       method: 'POST',
       body: JSON.stringify({ displayName, email, password, consent })
@@ -128,12 +106,6 @@
   }
 
   async function updatePassword({ currentPassword, newPassword }) {
-    const sb = await getSupabase();
-    if (sb) {
-      const { error } = await sb.auth.updateUser({ password: newPassword });
-      if (error) throw new Error(error.message);
-      return { ok: true };
-    }
     return api('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword })

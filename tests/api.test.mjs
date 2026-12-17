@@ -11,7 +11,9 @@ process.env.NODE_ENV = 'test';
 process.env.PORT = '0';
 
 const { default: server, db, setSupabaseVerifier } = await import('../server.mjs');
-const { default: vercelHandler } = await import('../api/index.js');
+const { default: vercelHandler } = await import('../api/[...path].js');
+const { default: dashboardPageHandler } = await import('../api/dashboard-page.js');
+const { generateCompanionReply } = await import('../src/companion.mjs');
 
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
@@ -50,6 +52,19 @@ test('Public pages and health endpoint respond cleanly without test/demo text', 
 
   const landingHtml = await (await fetch(BASE + '/')).text();
   assert.equal(/private local mode|demo only|sample week|guest mode/i.test(landingHtml), false);
+
+  const privacyHtml = await (await fetch(BASE + '/privacy')).text();
+  assert.equal(privacyHtml.includes('href="/dashboard"'), false);
+  const termsHtml = await (await fetch(BASE + '/terms')).text();
+  assert.equal(termsHtml.includes('href="/dashboard"'), false);
+
+  const unauthDash = await fetch(BASE + '/dashboard', { redirect: 'manual' });
+  assert.equal(unauthDash.status, 302);
+  assert.equal(unauthDash.headers.get('location'), '/?auth=login');
+
+  const unauthDashHtml = await fetch(BASE + '/dashboard.html', { redirect: 'manual' });
+  assert.equal(unauthDashHtml.status, 302);
+  assert.equal(unauthDashHtml.headers.get('location'), '/?auth=login');
 });
 
 test('Protected endpoints reject unauthenticated requests', async () => {
@@ -214,5 +229,116 @@ test('Supabase Bearer token auto-provisions user and Vercel handler responds', a
     assert.equal(vendorRes.status, 200);
   } finally {
     setSupabaseVerifier(null);
+  }
+});
+
+test('Vercel catch-all handler, dummy email auth, and AI provider fallback work cleanly', async () => {
+  assert.equal(typeof dashboardPageHandler, 'function');
+
+  // Dummy email signup + direct login
+  const dummySignup = await fetch(BASE + '/api/auth/signup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      displayName: 'Demo',
+      email: 'demo@dummy',
+      password: 'DummyPassword123',
+      consent: true
+    })
+  });
+  assert.equal(dummySignup.status, 201);
+  const dummyCookie = extractCookie(dummySignup);
+  assert.ok(dummyCookie.startsWith('leyla_session='));
+
+  const authedDash = await fetch(BASE + '/dashboard', {
+    headers: { Cookie: dummyCookie },
+    redirect: 'manual'
+  });
+  assert.equal(authedDash.status, 200);
+
+  await fetch(BASE + '/api/me', { method: 'DELETE', headers: { Cookie: dummyCookie } });
+
+  const invokeVercel = async (reqUrl, { method = 'GET', body } = {}) => {
+    let statusCode = 200;
+    const headers = {};
+    let rawBody = '';
+    const res = {
+      headersSent: false,
+      setHeader(k, v) {
+        headers[k.toLowerCase()] = v;
+      },
+      getHeader(k) {
+        return headers[k.toLowerCase()];
+      },
+      writeHead(code, hdrs = {}) {
+        statusCode = code;
+        for (const [k, v] of Object.entries(hdrs)) {
+          headers[k.toLowerCase()] = v;
+        }
+        this.headersSent = true;
+      },
+      end(chunk = '') {
+        rawBody += Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+      }
+    };
+    await vercelHandler(
+      {
+        method,
+        url: reqUrl,
+        headers: { host: 'leylaai.vercel.app' },
+        body
+      },
+      res
+    );
+    return { status: statusCode, data: rawBody ? JSON.parse(rawBody) : null };
+  };
+
+  const cfg = await invokeVercel('/api/config');
+  assert.equal(cfg.status, 200);
+  assert.equal(cfg.data.ok, true);
+  assert.equal(cfg.data.authMode, 'local');
+  assert.equal(cfg.data.directAuthEnabled, true);
+
+  const login = await invokeVercel('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'missing@dummy', password: 'WrongPassword123' }
+  });
+  assert.equal(login.status, 401);
+  assert.equal(login.data.error, 'invalid_credentials');
+
+  // Companion fallback: Gemini fails -> OpenAI succeeds -> built-in fallback
+  const origFetch = globalThis.fetch;
+  const origGemini = process.env.GEMINI_API_KEY;
+  const origOpenAI = process.env.OPENAI_API_KEY;
+  try {
+    process.env.GEMINI_API_KEY = 'inactive-gemini-key';
+    process.env.OPENAI_API_KEY = 'active-openai-key';
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        return new Response('invalid key', { status: 403 });
+      }
+      if (String(url).includes('/chat/completions')) {
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: 'OpenAI calm reply here.' } }] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error('Unexpected fetch URL: ' + url);
+    };
+
+    const viaOpenAI = await generateCompanionReply('I feel overwhelmed today', []);
+    assert.equal(viaOpenAI.provider, 'openai');
+    assert.equal(viaOpenAI.reply, 'OpenAI calm reply here.');
+
+    globalThis.fetch = async () => new Response('quota exceeded', { status: 429 });
+    const viaBuiltin = await generateCompanionReply('Hi Leyla, what can you do?', []);
+    assert.equal(viaBuiltin.provider, 'builtin');
+    assert.ok(viaBuiltin.reply.length > 20);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origGemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = origGemini;
+    if (origOpenAI === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = origOpenAI;
   }
 });

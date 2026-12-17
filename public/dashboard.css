@@ -2,6 +2,9 @@ body.dash-body {
   padding-bottom: 0;
   min-height: 100vh;
 }
+body.dash-body:not(.authed) .app-shell {
+  display: none;
+}
 .app-shell {
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr);
