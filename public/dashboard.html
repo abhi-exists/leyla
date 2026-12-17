@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en" data-tone="day">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f7f0e4">
+  <title>Dashboard — Leyla Mental Wellness</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/dashboard.css">
+</head>
+<body class="dash-body">
+  <div class="grain" aria-hidden="true"></div>
+  <div class="side-backdrop" id="sideBackdrop"></div>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Dashboard navigation">
+      <div class="side-top">
+        <a class="logo" href="/">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-5-8-11a4.6 4.6 0 0 1 8-3 4.6 4.6 0 0 1 8 3c0 6-8 11-8 11z"/></svg>
+          Leyla
+        </a>
+        <button class="btn sm ghost mobile-menu-btn" id="closeSideBtn" type="button" aria-label="Close menu">✕</button>
+      </div>
+
+      <nav class="side-nav" id="sideNav">
+        <button type="button" data-tab="overview" aria-current="page">
+          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          Overview
+        </button>
+        <button type="button" data-tab="talk">
+          <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Talk to Leyla
+        </button>
+        <button type="button" data-tab="journal">
+          <svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          Journal
+        </button>
+        <button type="button" data-tab="mood">
+          <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          Mood &amp; Insights
+        </button>
+        <button type="button" data-tab="breathe">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 3"/></svg>
+          Breathe &amp; Ground
+        </button>
+        <button type="button" data-tab="safety">
+          <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Safety &amp; Helplines
+        </button>
+        <button type="button" data-tab="settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Account &amp; Privacy
+        </button>
+      </nav>
+
+      <div class="side-crisis">
+        <h4>Need real human support?</h4>
+        <p>Free 24/7 confidential counselling in India.</p>
+        <div class="side-crisis-links">
+          <a href="tel:14416">14416 Tele-MANAS</a>
+          <a class="em" href="tel:112">112 Emergency</a>
+        </div>
+      </div>
+
+      <div class="side-foot">
+        <a class="btn sm ghost" href="/" style="flex:1">Home</a>
+        <button class="btn sm ghost" id="logoutBtn" type="button" style="flex:1">Sign out</button>
+      </div>
+    </aside>
+
+    <div class="dash-main">
+      <header class="dash-topbar">
+        <div class="dash-topbar-left">
+          <button class="btn sm ghost mobile-menu-btn" id="openSideBtn" type="button" aria-label="Open menu">☰ Menu</button>
+          <div>
+            <h1 id="greetingHeading">Welcome back</h1>
+            <p class="dash-sub" id="todayDateLabel"></p>
+          </div>
+        </div>
+        <div class="dash-topbar-right">
+          <button class="btn sm ghost" id="themeToggleBtn" type="button" title="Toggle light/dark theme">Theme: Auto</button>
+          <span class="userchip" id="dashUserChip">Loading…</span>
+        </div>
+      </header>
+
+      <main class="dash-content" id="dashContent">
+        <!-- OVERVIEW TAB -->
+        <section class="panel" id="panel-overview" style="padding:0">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Check-in streak</div>
+              <div class="kpi-val" id="kpiStreak">0 days</div>
+              <div class="kpi-note">Mood or journal days in a row</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">7-day mood average</div>
+              <div class="kpi-val" id="kpiAvgMood">—</div>
+              <div class="kpi-note" id="kpiAvgNote">Log today’s check-in below</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Journal entries</div>
+              <div class="kpi-val" id="kpiJournals">0</div>
+              <div class="kpi-note" id="kpiJournalNote">Private ruled notebook</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Mindful breathing</div>
+              <div class="kpi-val" id="kpiBreath">0 min</div>
+              <div class="kpi-note" id="kpiBreathNote">0 sessions completed</div>
+            </div>
+          </div>
+
+          <div class="dash-grid-2">
+            <div class="dash-card">
+              <div class="card-head">
+                <div>
+                  <h2>Today’s mood check-in</h2>
+                  <p class="mu">How are you feeling today? One tap saves to your timeline.</p>
+                </div>
+                <span class="badge" id="todayMoodBadge">Not logged today</span>
+              </div>
+
+              <div class="mood-picker" id="overviewMoodPicker" role="group" aria-label="Select today's mood">
+                <button type="button" data-score="0" aria-pressed="false"><img src="/assets/leyla-9.webp" alt=""><span>Terrible</span></button>
+                <button type="button" data-score="1" aria-pressed="false"><img src="/assets/leyla-5.webp" alt=""><span>Sad</span></button>
+                <button type="button" data-score="2" aria-pressed="false"><img src="/assets/leyla-1.webp" alt=""><span>Okay</span></button>
+                <button type="button" data-score="3" aria-pressed="false"><img src="/assets/leyla-4.webp" alt=""><span>Good</span></button>
+                <button type="button" data-score="4" aria-pressed="false"><img src="/assets/leyla-7.webp" alt=""><span>Great</span></button>
+              </div>
+
+              <div class="nudge" id="overviewMoodNudge" hidden>
+                Heavy days matter. You can talk with Leyla right now or call Tele-MANAS free at <a href="tel:14416">14416</a>.
+              </div>
+
+              <div class="field" style="margin-top:12px">
+                <label>What’s shaping your mood today? (optional)</label>
+                <div class="tag-pills" id="moodTagPills">
+                  <button type="button" data-tag="Sleep" aria-pressed="false">Sleep</button>
+                  <button type="button" data-tag="Studies" aria-pressed="false">Studies</button>
+                  <button type="button" data-tag="Work" aria-pressed="false">Work</button>
+                  <button type="button" data-tag="Family" aria-pressed="false">Family</button>
+                  <button type="button" data-tag="Friends" aria-pressed="false">Friends</button>
+                  <button type="button" data-tag="Health" aria-pressed="false">Health</button>
+                  <button type="button" data-tag="Rest" aria-pressed="false">Rest</button>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="moodNoteInput">Short note for today (optional)</label>
+                <input class="input" id="moodNoteInput" maxlength="500" placeholder="One line about today…">
+              </div>
+
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                <button class="btn sm" id="saveMoodBtn" type="button">Save check-in</button>
+                <span class="status" id="moodSaveStatus" aria-live="polite" style="margin:0"></span>
+              </div>
+            </div>
+
+            <div class="dash-card">
+              <div class="card-head">
+                <div>
+                  <h2>Recent mood curve</h2>
+                  <p class="mu">Your logged check-ins</p>
+                </div>
+                <button class="btn sm q" type="button" data-jump="mood">Full insights</button>
+              </div>
+              <div class="chart-wrap" id="overviewChartBox"></div>
+
+              <hr style="border:0;border-top:1px solid var(--ln);margin:18px 0">
+
+              <div class="card-head" style="margin-bottom:8px">
+                <h3>Quick journal reflection</h3>
+                <button class="btn sm ghost" type="button" data-jump="journal">Open notebook</button>
+              </div>
+              <div class="field">
+                <textarea class="textarea" id="quickJournalInput" maxlength="8000" placeholder="What happened today, what did you feel, and what is one thing you need?"></textarea>
+              </div>
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                <button class="btn sm" id="quickJournalSaveBtn" type="button">Save to journal</button>
+                <button class="btn sm q" type="button" data-jump="talk">Talk with Leyla</button>
+                <span class="status" id="quickJournalStatus" aria-live="polite" style="margin:0"></span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TALK TO LEYLA TAB -->
+        <section class="panel" id="panel-talk" hidden style="padding:0">
+          <div class="chat-shell">
+            <div class="chat-head">
+              <div class="chat-avatar-row">
+                <img id="chatLeylaImg" src="/assets/leyla-2.webp" alt="Leyla">
+                <div>
+                  <h2 style="font-size:1.25rem">Leyla</h2>
+                  <p class="dash-sub" id="chatProviderLabel">Supportive wellness companion · Saved privately to your account</p>
+                </div>
+              </div>
+              <button class="btn sm ghost" id="clearChatBtn" type="button">Clear thread</button>
+            </div>
+
+            <div class="chat-log" id="chatLog" aria-live="polite"></div>
+
+            <div class="chat-foot">
+              <div class="chat-prompts" id="chatPrompts">
+                <button type="button" data-msg="I feel anxious and my mind won't slow down.">Anxious / overthinking</button>
+                <button type="button" data-msg="I can't sleep and feel exhausted.">Trouble sleeping</button>
+                <button type="button" data-msg="I feel lonely today and disconnected.">Feeling lonely</button>
+                <button type="button" data-msg="Today actually had a good moment I want to share.">Share a good moment</button>
+              </div>
+              <form class="chat-form" id="chatForm">
+                <input class="input" id="chatInput" maxlength="1500" autocomplete="off" placeholder="Write whatever is on your mind…">
+                <button class="btn sm" id="chatSendBtn" type="submit">Send</button>
+              </form>
+            </div>
+          </div>
+        </section>
+
+        <!-- JOURNAL TAB -->
+        <section class="panel" id="panel-journal" hidden style="padding:0">
+          <div class="journal-layout">
+            <div class="dash-card">
+              <div class="card-head">
+                <div>
+                  <h2 id="journalEditorHeading">New journal page</h2>
+                  <p class="mu">Three honest lines are plenty.</p>
+                </div>
+                <button class="btn sm ghost" id="journalCancelEditBtn" type="button" hidden>Cancel edit</button>
+              </div>
+
+              <div class="chat-prompts" id="journalPrompts">
+                <button type="button" data-prompt="What happened today, what did I feel, and one thing I need right now:">3-line check-in</button>
+                <button type="button" data-prompt="One worry I want to set down tonight is:">Set down a worry</button>
+                <button type="button" data-prompt="One small thing I handled well today was:">Small win</button>
+              </div>
+
+              <div class="field">
+                <label for="journalTitleInput">Title (optional)</label>
+                <input class="input" id="journalTitleInput" maxlength="140" placeholder="e.g. Late night thoughts">
+              </div>
+
+              <div class="field">
+                <label for="journalMoodSelect">Mood tag (optional)</label>
+                <select class="select" id="journalMoodSelect">
+                  <option value="">No mood tag</option>
+                  <option value="Great">Great</option>
+                  <option value="Good">Good</option>
+                  <option value="Okay">Okay</option>
+                  <option value="Sad">Sad</option>
+                  <option value="Terrible">Terrible</option>
+                  <option value="Anxious">Anxious</option>
+                  <option value="Grateful">Grateful</option>
+                </select>
+              </div>
+
+              <div class="ruled-editor">
+                <textarea id="journalBodyInput" maxlength="8000" placeholder="Write freely here…"></textarea>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;flex-wrap:wrap;gap:10px">
+                <span class="mu" id="journalWordCount" style="font-size:.85rem">0 words</span>
+                <div style="display:flex;gap:10px;align-items:center">
+                  <span class="status" id="journalFormStatus" aria-live="polite" style="margin:0"></span>
+                  <button class="btn sm" id="journalSaveBtn" type="button">Save page</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="dash-card">
+              <div class="card-head">
+                <h2>Saved pages</h2>
+                <span class="badge" id="journalCountBadge">0 entries</span>
+              </div>
+              <div class="field">
+                <input class="input" id="journalSearchInput" type="search" placeholder="Search your journal entries…">
+              </div>
+              <div class="entry-list" id="journalList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- MOOD & INSIGHTS TAB -->
+        <section class="panel" id="panel-mood" hidden style="padding:0">
+          <div class="dash-card" style="margin-bottom:20px">
+            <div class="card-head">
+              <div>
+                <h2>Mood timeline</h2>
+                <p class="mu">Spot patterns across weeks instead of judging yourself on a single rough day.</p>
+              </div>
+              <div style="display:flex;gap:8px">
+                <button class="btn sm q" id="range7Btn" type="button">7 days</button>
+                <button class="btn sm ghost" id="range30Btn" type="button">30 days</button>
+              </div>
+            </div>
+            <div class="chart-wrap" id="insightsChartBox"></div>
+          </div>
+
+          <div class="dash-grid-2">
+            <div class="dash-card">
+              <h3>Mood distribution</h3>
+              <p class="mu">Breakdown across all recorded check-ins</p>
+              <div class="dist-list" id="moodDistList"></div>
+            </div>
+
+            <div class="dash-card">
+              <h3>Check-in log</h3>
+              <p class="mu">Your most recent dated mood entries</p>
+              <div class="entry-list" id="moodLogList" style="margin-top:12px"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- BREATHE & GROUND TAB -->
+        <section class="panel" id="panel-breathe" hidden style="padding:0">
+          <div class="dash-grid-2">
+            <div class="dash-card">
+              <div class="card-head">
+                <div>
+                  <h2>Guided breathing</h2>
+                  <p class="mu">Completed cycles are saved to your mindful minutes.</p>
+                </div>
+                <select class="select" id="breathPatternSelect" style="width:auto">
+                  <option value="4-4-6">4-4-6 Calming</option>
+                  <option value="4-4-4-4">4-4-4-4 Box Breathing</option>
+                  <option value="4-7-8">4-7-8 Sleep</option>
+                </select>
+              </div>
+
+              <div class="breathe-stage">
+                <div class="lampw">
+                  <div class="lamp" id="dashLamp"><span id="dashBreathText">Ready?</span></div>
+                </div>
+                <p id="dashBreathMeta" style="margin-top:10px;opacity:.85">0 cycles · 0s</p>
+              </div>
+
+              <div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap">
+                <button class="btn sm" id="dashBreathBtn" type="button">Start session</button>
+                <label class="check" style="margin:0;align-items:center">
+                  <input type="checkbox" id="breathChimeToggle" checked>
+                  <span>Gentle transition chime</span>
+                </label>
+              </div>
+              <p class="status" id="breathStatus" aria-live="polite"></p>
+            </div>
+
+            <div class="dash-card">
+              <h2>5-4-3-2-1 Grounding</h2>
+              <p class="mu">Check each step slowly to bring your attention back to the room.</p>
+              <div class="ground-list" id="groundChecklist">
+                <label class="ground-item"><input type="checkbox"> <span><strong>5</strong> things you can see around you</span></label>
+                <label class="ground-item"><input type="checkbox"> <span><strong>4</strong> things you can physically touch</span></label>
+                <label class="ground-item"><input type="checkbox"> <span><strong>3</strong> sounds you can hear right now</span></label>
+                <label class="ground-item"><input type="checkbox"> <span><strong>2</strong> scents you notice</span></label>
+                <label class="ground-item"><input type="checkbox"> <span><strong>1</strong> taste or slow sip of water</span></label>
+              </div>
+              <button class="btn sm q" id="resetGroundBtn" type="button" style="margin-top:12px">Reset checklist</button>
+
+              <hr style="border:0;border-top:1px solid var(--ln);margin:20px 0">
+
+              <h3>Recent breathing sessions</h3>
+              <div class="entry-list" id="breathingHistoryList" style="margin-top:10px"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SAFETY & HELPLINES TAB -->
+        <section class="panel" id="panel-safety" hidden style="padding:0">
+          <div class="dash-grid-2">
+            <div class="dash-card">
+              <h2>Your personal safety plan</h2>
+              <p class="mu" style="margin-bottom:14px">Write this when you feel steady, so you don’t have to think from scratch on a hard night.</p>
+
+              <div class="field">
+                <label for="spWarnings">1. Early warning signs I notice</label>
+                <textarea class="textarea" id="spWarnings" rows="2" placeholder="e.g. Not sleeping, isolating, skipping meals…"></textarea>
+              </div>
+              <div class="field">
+                <label for="spCoping">2. Things that help me calm down on my own</label>
+                <textarea class="textarea" id="spCoping" rows="2" placeholder="e.g. 4-4-6 breathing, cold water on face, walking outside…"></textarea>
+              </div>
+              <div class="field">
+                <label for="spContacts">3. Trusted friends, family, or doctor I can call</label>
+                <textarea class="textarea" id="spContacts" rows="2" placeholder="Names and phone numbers…"></textarea>
+              </div>
+              <div class="field">
+                <label for="spEnvironment">4. How I keep my space safe</label>
+                <textarea class="textarea" id="spEnvironment" rows="2" placeholder="e.g. Stay in a shared room, remove anything unsafe, call 14416…"></textarea>
+              </div>
+
+              <div style="display:flex;gap:10px;align-items:center">
+                <button class="btn sm" id="saveSafetyPlanBtn" type="button">Save safety plan</button>
+                <span class="status" id="safetyPlanStatus" aria-live="polite" style="margin:0"></span>
+              </div>
+            </div>
+
+            <div class="dash-card">
+              <h2>Verified India helplines</h2>
+              <p class="mu" style="margin-bottom:14px">Official government and national support numbers.</p>
+              <div class="entry-list">
+                <div class="entry-item">
+                  <strong>Tele-MANAS (24/7, free, 20+ languages)</strong>
+                  <p class="mu"><a href="tel:14416" style="text-decoration:underline;font-weight:700">14416</a> or <a href="tel:18008914416" style="text-decoration:underline;font-weight:700">1-800-891-4416</a></p>
+                </div>
+                <div class="entry-item" style="border-color:var(--al)">
+                  <strong>National Emergency</strong>
+                  <p class="mu"><a href="tel:112" style="text-decoration:underline;font-weight:700">112</a> — Police, ambulance, immediate danger (24/7)</p>
+                </div>
+                <div class="entry-item">
+                  <strong>NIMHANS Helpline</strong>
+                  <p class="mu"><a href="tel:08046110007" style="text-decoration:underline;font-weight:700">080-4611 0007</a> (24/7 psychosocial support)</p>
+                </div>
+                <div class="entry-item">
+                  <strong>Manodarpan (Students, parents, teachers)</strong>
+                  <p class="mu"><a href="tel:8448440632" style="text-decoration:underline;font-weight:700">844 844 0632</a> (8 am – 8 pm)</p>
+                </div>
+                <div class="entry-item">
+                  <strong>Women Helpline · Childline · Elderline · Nasha Mukt</strong>
+                  <p class="mu"><a href="tel:181">181</a> · <a href="tel:1098">1098</a> · <a href="tel:14567">14567</a> · <a href="tel:14446">14446</a></p>
+                </div>
+              </div>
+              <button class="btn sm q" id="dashPrintCardBtn" type="button" style="margin-top:14px">Print help card</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ACCOUNT & PRIVACY TAB -->
+        <section class="panel" id="panel-settings" hidden style="padding:0">
+          <div class="dash-grid-2">
+            <div class="dash-card">
+              <h2>Profile &amp; preferences</h2>
+              <form id="profileForm" style="margin-top:14px">
+                <div class="field">
+                  <label for="profEmail">Email</label>
+                  <input class="input" id="profEmail" type="email" disabled>
+                </div>
+                <div class="field">
+                  <label for="profName">Display name</label>
+                  <input class="input" id="profName" maxlength="60" required>
+                </div>
+                <div class="field">
+                  <label for="profTheme">Theme preference</label>
+                  <select class="select" id="profTheme">
+                    <option value="auto">Match system (Auto)</option>
+                    <option value="light">Light (Warm Paper)</option>
+                    <option value="dark">Dark (Calm Night)</option>
+                  </select>
+                </div>
+                <button class="btn sm" type="submit">Save profile</button>
+                <p class="status" id="profileStatus" aria-live="polite"></p>
+              </form>
+
+              <hr style="border:0;border-top:1px solid var(--ln);margin:20px 0">
+
+              <h3>Change password</h3>
+              <form id="passwordForm" style="margin-top:12px">
+                <div class="field">
+                  <label for="curPwInput">Current password</label>
+                  <input class="input" id="curPwInput" type="password" autocomplete="current-password" required>
+                </div>
+                <div class="field">
+                  <label for="newPwInput">New password (8+ characters)</label>
+                  <input class="input" id="newPwInput" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+                </div>
+                <button class="btn sm q" type="submit">Update password</button>
+                <p class="status" id="pwStatus" aria-live="polite"></p>
+              </form>
+            </div>
+
+            <div class="dash-card">
+              <h2>Your data &amp; privacy controls</h2>
+              <p class="mu" style="margin-bottom:14px">You control your records under DPDP principles. Export everything or permanently erase your account anytime.</p>
+
+              <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px">
+                <button class="btn sm" id="exportBtn" type="button">Export all data (JSON)</button>
+                <button class="btn sm q" id="logoutAllBtn" type="button">Sign out all devices</button>
+              </div>
+
+              <div class="entry-item" style="border-color:var(--al)">
+                <h3 style="color:var(--al)">Delete account permanently</h3>
+                <p class="mu" style="margin:6px 0 12px">This permanently erases your account, mood check-ins, journal entries, chats, breathing sessions, and safety plan. This cannot be undone.</p>
+                <div class="field">
+                  <label for="deleteConfirmInput">Type <code>DELETE</code> to confirm</label>
+                  <input class="input" id="deleteConfirmInput" placeholder="DELETE" autocomplete="off">
+                </div>
+                <button class="btn sm danger" id="deleteAccountBtn" type="button">Delete my account &amp; data</button>
+                <p class="status" id="deleteStatus" aria-live="polite"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="pc">
+    <h2>Leyla — India Mental Health Help Card</h2>
+    <p><b>112</b> Emergency (24 hours)</p>
+    <p><b>14416</b> Tele-MANAS (24 hours, free, 20+ languages)</p>
+    <p><b>1-800-891-4416</b> Tele-MANAS toll-free (24 hours)</p>
+    <p><b>080-4611 0007</b> NIMHANS helpline (24 hours)</p>
+    <p><b>844 844 0632</b> Manodarpan (8 am to 8 pm)</p>
+    <p><b>1800-180-5522</b> Anti-ragging (24 hours)</p>
+    <p><b>181</b> Women Helpline · <b>1098</b> Child Helpline · <b>14567</b> Elderline · <b>14446</b> Nasha Mukt</p>
+  </div>
+
+  <script src="/dashboard.js" defer></script>
+</body>
+</html>

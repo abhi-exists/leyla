@@ -1,86 +1,65 @@
-# Leyla (India mental wellness companion)
+# Leyla — Mental Wellness Companion for India
 
-Production-ready static frontend + small Node.js backend for Leyla.
+Leyla is a production-ready mental wellness web application tailored for India. It combines a warm public awareness & verified Indian government helpline portal with a full authenticated wellness dashboard: daily mood tracking, ruled private journaling, supportive companion chat with deterministic crisis escalation, guided breathing sessions, and a personal safety plan.
 
-## What it includes
-- Static frontend (`index.html`) with working interactive features:
-  - Mood check-in (local + server save when signed in/guest session)
-  - Guided breathing timer
-  - Journaling (local + server save/history)
-  - Supportive chat demo (server-backed with local fallback) and crisis escalation to Indian government helplines
-  - Verified India support contacts: Tele-MANAS 14416 / 1-800-891-4416 (24/7, free), Emergency 112, KIRAN 1800-599-0019
-- Backend API (`server.mjs`, Node built-ins only, no npm dependencies):
-  - Guest session (consent required)
-  - Email/password signup + login + logout (scrypt password hashing)
-  - Session cookie (HttpOnly)
-  - Journal/mood/chat storage (SQLite)
-  - Data export (`/api/export`) and delete (`DELETE /api/me`)
-  - Basic security headers and rate limiting
-  - Static file serving
+## Key Features
 
-## Data/privacy handling (important)
-- Leyla is a **wellness companion, not medical care**.
-- The app asks for consent before creating a server-side session for storing personal wellness data.
-- Stored data (when user consents): journal entries, mood check-ins, chat messages, account/session records.
-- Users can **export** and **delete** their data from the UI.
-- Passwords are hashed with `scrypt` (not stored in plain text).
-- Cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` in production.
-- Data is stored locally in SQLite (`data/leyla.db`) on the server you deploy.
-- Basic retention cleanup runs automatically (default 90 days for content; configurable).
+- **Public Support & Awareness Portal (`/`)**:
+  - Verified Indian government helplines directory (**Tele-MANAS 14416 / 1-800-891-4416**, **Emergency 112**, **NIMHANS 080-4611 0007**, **Manodarpan**, **Women Helpline 181**, **Child Helpline 1098**, **Elderline 14567**, **Nasha Mukt 14446**) with interactive situation finder and printable help card.
+  - Mental Healthcare Act, 2017 rights summary and stigma-breaking myth cards.
+  - Guided 4-4-6 breathing lamp preview.
+  - Dedicated `/privacy` and `/terms` pages aligned with India’s DPDP Act, 2023.
+- **Post-Login Wellness Dashboard (`/dashboard`)**:
+  - **Overview**: Real check-in streak, 7-day average mood, journal count, mindful breathing minutes, daily mood check-in with factor tags & notes, 7-day mood curve, and quick reflection.
+  - **Talk to Leyla**: Persistent supportive chat with optional **Gemini API** or **OpenAI-compatible API** backing, plus an always-first deterministic crisis guardrail escalating immediately to Tele-MANAS (`14416`) and Emergency (`112`).
+  - **Journal**: Ruled-notebook editor with titles, mood tags, writing prompts, live word count, search, inline edit, and delete.
+  - **Mood & Insights**: 7-day and 30-day SVG trend curves, mood distribution bars, and check-in history.
+  - **Breathe & Ground**: Selectable breathing patterns (`4-4-6`, `4-4-4-4 Box`, `4-7-8 Sleep`) with gentle transition chimes and automatic session logging, plus `5-4-3-2-1` grounding checklist.
+  - **Safety & Helplines**: Persisted personal 4-step safety plan alongside verified helplines.
+  - **Account & Privacy**: Profile & theme settings (`auto` / `light` / `dark`), password change, full JSON data export (`/api/export`), sign out all devices, and permanent account deletion.
 
-### Deployment/legal note
-You are responsible for deploying in compliance with applicable laws (e.g., India DPDP Act/rules as applicable, IT rules, and any health-data obligations). Before public launch:
-- Add your organization name/contact and grievance/privacy contact details.
-- Publish a full Privacy Policy / Terms appropriate to your deployment.
-- Host in an environment that meets your data residency/security requirements.
-- Use HTTPS in production.
-- Review retention, access controls, logging, and breach processes.
+## Architecture & Stack
 
-## Run locally
-Requirements: Node.js 22+ (tested with Node 22+ / 24+).
+- **Backend**: Node.js 22+ (`server.mjs`, `src/db.mjs`, `src/companion.mjs`) with strict static isolation (`public/` only), `scrypt` salted password hashing, `HttpOnly` `SameSite=Lax` sessions, CSRF origin validation, rate limiting, CSP/HSTS security headers, and graceful `SIGTERM` shutdown.
+- **Database**:
+  - **PostgreSQL** (`pg`) automatically enabled when `DATABASE_URL` is configured (recommended for cloud production on Neon, Supabase, Render Postgres, or Railway).
+  - **SQLite** (`node:sqlite` built-in) when `DATABASE_URL` is unset (zero-config local development or single-VM persistent disk).
+- **Frontend**: Lightweight, cached HTML/CSS/ESM JavaScript under `public/` with extracted WebP illustrations (`public/assets/leyla-*.webp`).
+
+## Local Development
+
+Requirements: **Node.js 22+**
 
 ```bash
-node server.mjs
+npm install
+cp .env.example .env
+npm run dev
 ```
 
-Then open: http://localhost:3000
+Open `http://localhost:3000`.
 
-## Environment variables
-See `.env.example`.
+Verify syntax and run the automated integration test suite:
 
-- `PORT` (default 3000)
-- `HOST` (default 0.0.0.0)
-- `NODE_ENV=production` (enables Secure cookies)
-- `DB_PATH` (default `./data/leyla.db`)
-- `RETENTION_DAYS` (default 90)
-- `SESSION_DAYS` (default 30)
-
-## Deploy
-This is a single Node process serving frontend + API.
-
-### Any VM/container
 ```bash
-NODE_ENV=production PORT=3000 node server.mjs
+npm run check
+npm test
 ```
-Put behind HTTPS (Nginx/Caddy/Cloudflare/etc).
 
-### Render
-This repo includes `render.yaml` for a simple Node web service deploy (no Docker).
-- Build command: `echo no-build`
-- Start command: `node server.mjs`
+## Production Deployment
 
-## API (summary)
-- `POST /api/session/guest` `{consent:true}`
-- `POST /api/auth/signup` `{email,password,consent:true}`
-- `POST /api/auth/login` `{email,password}`
-- `POST /api/auth/logout`
-- `GET /api/me`
-- `GET /api/export`
-- `DELETE /api/me`
-- `GET/POST/DELETE /api/journal`
-- `GET/POST /api/mood`
-- `GET/POST/DELETE /api/chat`
+### Option 1: Render (One-Click Blueprint via `render.yaml`)
+1. Push this repository to GitHub.
+2. In Render, choose **New → Blueprint** and select the repo.
+3. `render.yaml` provisions the Node web service (`leyla`) and managed PostgreSQL database (`leyla-db`) wired via `DATABASE_URL`.
+4. Optionally add `GEMINI_API_KEY` or `OPENAI_API_KEY`, `APP_URL`, and `CONTACT_EMAIL` in Render Environment settings.
 
-## Safety
-- Crisis messages return India government emergency/support contacts (Tele-MANAS 14416 / 1-800-891-4416, 112).
-- No diagnosis or medical claims.
+### Option 2: Railway / Fly.io (with `Dockerfile` + Managed Postgres)
+1. Provision a PostgreSQL instance (Railway Postgres, Neon, or Supabase) and set `DATABASE_URL`.
+2. Deploy using the included `Dockerfile`, setting `NODE_ENV=production`, `TRUST_PROXY=true`, and your custom domain in `APP_URL`.
+3. Health check endpoint: `GET /api/health`.
+
+### Option 3: VPS (Ubuntu + Docker + Caddy HTTPS)
+Run the container with `DATABASE_URL` (or mounted `/app/data` volume for SQLite) behind Caddy/Nginx for automatic TLS certificates.
+
+## Important Safety & Compliance Note
+Leyla is a **wellness companion, not medical, psychiatric, or emergency care**. Always configure `CONTACT_EMAIL` and review your Privacy Policy / Terms for your deployment jurisdiction before public launch.

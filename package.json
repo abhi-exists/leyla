@@ -1,15 +1,19 @@
 {
   "name": "leyla-wellness",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Leyla mental wellness companion - static frontend + Node backend",
+  "description": "Leyla mental wellness companion for India — production Node.js backend, PostgreSQL/SQLite persistence, and member wellness dashboard",
   "scripts": {
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
-    "check": "node --check server.mjs"
+    "check": "node --check server.mjs && node --check src/db.mjs && node --check src/companion.mjs && node --check public/app.js && node --check public/dashboard.js",
+    "test": "node --test tests/*.test.mjs"
   },
   "engines": {
     "node": ">=22"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
   }
 }

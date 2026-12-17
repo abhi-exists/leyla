@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" data-tone="day">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Privacy Policy — Leyla</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Figtree:wght@400;500;600;700&family=Young+Serif&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="logo" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-5-8-11a4.6 4.6 0 0 1 8-3 4.6 4.6 0 0 1 8 3c0 6-8 11-8 11z"/></svg>Leyla</a>
+      <div class="account-bar">
+        <a class="btn sm q" href="/">Back to Home</a>
+        <a class="btn sm" href="/dashboard">Dashboard</a>
+      </div>
+    </div>
+  </header>
+  <main class="wrap" style="padding:48px 0 60px;max-width:820px">
+    <p class="hand">transparency &amp; dpdp compliance</p>
+    <h1 style="font-size:clamp(2rem,4vw,3.1rem);margin:8px 0 20px">Privacy Policy</h1>
+    <div class="note" style="display:grid;gap:16px">
+      <p><strong>Effective date:</strong> December 17, 2026</p>
+      <p>Leyla is a mental wellness companion built for India. Protecting your privacy is fundamental to our design and aligned with the Digital Personal Data Protection (DPDP) Act, 2023.</p>
+      <h3>1. Data We Collect</h3>
+      <p>When you create an account with explicit consent, we store your email address, display name, salted scrypt password hash, session records, and the wellness entries you submit: mood check-ins, journal entries, companion chat messages, breathing session logs, and your personal safety plan.</p>
+      <h3>2. How We Use Your Data</h3>
+      <p>Your data is used solely to provide your personal Leyla dashboard, show mood trends, persist your journal and safety plan, and generate supportive companion replies. We never sell personal data, show third-party ads, or profile users for advertising.</p>
+      <h3>3. Security &amp; Retention</h3>
+      <p>Passwords are hashed with <code>scrypt</code> and random per-user salts. Sessions use <code>HttpOnly</code>, <code>SameSite=Lax</code> cookies (with <code>Secure</code> in production HTTPS). Content older than the configured retention period (default 90 days) is automatically purged, and expired sessions are cleaned continuously.</p>
+      <h3>4. Your Rights (Access, Export &amp; Deletion)</h3>
+      <p>Inside <strong>Dashboard → Account &amp; Privacy</strong>, you can export all your personal wellness data as JSON or permanently delete your account and all associated records at any time.</p>
+      <h3>5. Not Medical Care</h3>
+      <p>Leyla is not a medical, clinical, or emergency service. If you are in distress or immediate danger in India, please call <strong>Tele-MANAS (14416 / 1-800-891-4416)</strong> or <strong>Emergency (112)</strong>.</p>
+      <h3>6. Contact &amp; Grievance</h3>
+      <p>For privacy inquiries or grievance requests, contact the deployment administrator via the email configured in this deployment (<code id="contactEmail">privacy@leyla.care</code>).</p>
+    </div>
+  </main>
+  <script src="/legal.js" defer></script>
+</body>
+</html>

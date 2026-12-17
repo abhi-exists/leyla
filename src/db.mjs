@@ -1,0 +1,227 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import pg from 'pg';
+
+const { Pool } = pg;
+
+function toPgParams(sql) {
+  let index = 0;
+  let inSingle = false;
+  let out = '';
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (ch === "'") {
+      if (inSingle && sql[i + 1] === "'") {
+        out += "''";
+        i++;
+        continue;
+      }
+      inSingle = !inSingle;
+      out += ch;
+      continue;
+    }
+    if (ch === '?' && !inSingle) {
+      index++;
+      out += `$${index}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+const SCHEMA_STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    display_name TEXT NOT NULL DEFAULT '',
+    password_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    theme_preference TEXT NOT NULL DEFAULT 'auto',
+    consent_at TEXT NOT NULL,
+    consent_version TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    ip_hash TEXT,
+    user_agent TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS journal_entries (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    mood TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS mood_entries (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    entry_date TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(user_id, entry_date)
+  )`,
+  `CREATE TABLE IF NOT EXISTS chat_messages (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    meta TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS breathing_sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    pattern TEXT NOT NULL,
+    duration_seconds INTEGER NOT NULL,
+    cycles INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS safety_plans (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    warning_signs TEXT NOT NULL DEFAULT '',
+    coping_strategies TEXT NOT NULL DEFAULT '',
+    trusted_contacts TEXT NOT NULL DEFAULT '',
+    safe_environment TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS consent_log (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    consent_version TEXT NOT NULL,
+    accepted INTEGER NOT NULL,
+    details TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_journal_user ON journal_entries(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_mood_user ON mood_entries(user_id, entry_date)`,
+  `CREATE INDEX IF NOT EXISTS idx_chat_user ON chat_messages(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_breathing_user ON breathing_sessions(user_id, created_at)`
+];
+
+function ensureSqliteColumns(sqliteDb) {
+  const migrations = [
+    ['users', 'display_name', "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"],
+    ['users', 'theme_preference', "ALTER TABLE users ADD COLUMN theme_preference TEXT NOT NULL DEFAULT 'auto'"],
+    ['journal_entries', 'title', "ALTER TABLE journal_entries ADD COLUMN title TEXT NOT NULL DEFAULT ''"],
+    ['mood_entries', 'note', "ALTER TABLE mood_entries ADD COLUMN note TEXT NOT NULL DEFAULT ''"],
+    ['mood_entries', 'tags', "ALTER TABLE mood_entries ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'"],
+    ['mood_entries', 'updated_at', "ALTER TABLE mood_entries ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"]
+  ];
+  for (const [table, col, alterSql] of migrations) {
+    const cols = sqliteDb.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some((c) => c.name === col)) {
+      sqliteDb.exec(alterSql);
+    }
+  }
+}
+
+export async function createDatabase({ databaseUrl, dataDir, dbPath }) {
+  if (databaseUrl) {
+    const isLocal = /localhost|127\.0\.0\.1/i.test(databaseUrl);
+    const useSsl =
+      process.env.DATABASE_SSL === 'false'
+        ? false
+        : process.env.DATABASE_SSL === 'true' || !isLocal
+          ? { rejectUnauthorized: false }
+          : false;
+
+    const pool = new Pool({
+      connectionString: databaseUrl,
+      ssl: useSsl,
+      max: Number(process.env.PG_POOL_MAX || 10),
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000
+    });
+
+    const adapter = {
+      mode: 'postgres',
+      async init() {
+        const client = await pool.connect();
+        try {
+          for (const stmt of SCHEMA_STATEMENTS) {
+            await client.query(stmt);
+          }
+          await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`);
+          await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_preference TEXT NOT NULL DEFAULT 'auto'`);
+          await client.query(`ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT ''`);
+          await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''`);
+          await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`);
+          await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''`);
+        } finally {
+          client.release();
+        }
+      },
+      async get(sql, ...params) {
+        const { rows } = await pool.query(toPgParams(sql), params);
+        return rows[0] || null;
+      },
+      async all(sql, ...params) {
+        const { rows } = await pool.query(toPgParams(sql), params);
+        return rows;
+      },
+      async run(sql, ...params) {
+        const res = await pool.query(toPgParams(sql), params);
+        return { changes: res.rowCount || 0 };
+      },
+      async ping() {
+        await pool.query('SELECT 1');
+        return true;
+      },
+      async close() {
+        await pool.end();
+      }
+    };
+    await adapter.init();
+    return adapter;
+  }
+
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  if (dataDir) fs.mkdirSync(dataDir, { recursive: true });
+
+  const sqlite = new DatabaseSync(dbPath);
+  sqlite.exec('PRAGMA journal_mode = WAL;');
+  sqlite.exec('PRAGMA foreign_keys = ON;');
+  for (const stmt of SCHEMA_STATEMENTS) {
+    sqlite.exec(stmt);
+  }
+  ensureSqliteColumns(sqlite);
+
+  return {
+    mode: 'sqlite',
+    async init() {},
+    async get(sql, ...params) {
+      return sqlite.prepare(sql).get(...params) || null;
+    },
+    async all(sql, ...params) {
+      return sqlite.prepare(sql).all(...params);
+    },
+    async run(sql, ...params) {
+      const info = sqlite.prepare(sql).run(...params);
+      return { changes: Number(info.changes || 0) };
+    },
+    async ping() {
+      sqlite.prepare('SELECT 1').get();
+      return true;
+    },
+    async close() {
+      sqlite.close();
+    }
+  };
+}

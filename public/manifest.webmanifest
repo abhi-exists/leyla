@@ -1,0 +1,16 @@
+{
+  "name": "Leyla — Mental Wellness Companion",
+  "short_name": "Leyla",
+  "description": "Mental wellness companion, mood & journal space, calming practices, and verified free government helplines in India.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f0e4",
+  "theme_color": "#6240e0",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
