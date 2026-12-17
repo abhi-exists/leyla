@@ -106,9 +106,17 @@ Guidelines:
 - If the user expresses ongoing distress (2+ weeks) or wants professional support, mention India's free 24/7 Tele-MANAS helpline (14416 or 1-800-891-4416).
 - If there is any hint of self-harm or immediate danger, immediately provide Tele-MANAS (14416 / 1-800-891-4416) and Emergency (112).`;
 
+function cleanEnv(name) {
+  let v = String(process.env[name] || '').trim();
+  if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+    v = v.slice(1, -1).trim();
+  }
+  return v;
+}
+
 export function getAiProvider() {
-  if (process.env.GEMINI_API_KEY?.trim()) return 'gemini';
-  if (process.env.OPENAI_API_KEY?.trim()) return 'openai';
+  if (cleanEnv('GEMINI_API_KEY')) return 'gemini';
+  if (cleanEnv('OPENAI_API_KEY')) return 'openai';
   return 'builtin';
 }
 
@@ -128,7 +136,7 @@ function pickNonRepeating(options, lastReply) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-async function callGeminiModel(apiKey, model, message, history) {
+async function callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero = true } = {}) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const contents = [];
@@ -140,6 +148,14 @@ async function callGeminiModel(apiKey, model, message, history) {
   }
   contents.push({ role: 'user', parts: [{ text: message }] });
 
+  const generationConfig = {
+    temperature: 0.7,
+    maxOutputTokens: model.includes('2.5') ? 800 : 500
+  };
+  if (useThinkingBudgetZero && model.includes('2.5')) {
+    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
   try {
@@ -150,48 +166,61 @@ async function callGeminiModel(apiKey, model, message, history) {
       body: JSON.stringify({
         system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents,
-        generationConfig: { temperature: 0.7, maxOutputTokens: 260 }
+        generationConfig
       })
     });
     if (!res.ok) {
-      console.warn(`Gemini API (${model}) returned status ${res.status}`);
-      return { text: null, status: res.status };
+      const errBody = await res.json().catch(() => null);
+      const reason = errBody?.error?.status || errBody?.error?.message?.slice(0, 80) || `HTTP_${res.status}`;
+      console.warn(`Gemini API (${model}) returned status ${res.status}: ${reason}`);
+      return { text: null, status: res.status, reason };
     }
     const data = await res.json();
-    const text = data?.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text || '')
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const text = parts
+      .filter((p) => !p.thought && typeof p.text === 'string')
+      .map((p) => p.text)
       .join('')
       .trim();
-    return { text: text || null, status: res.status };
+    if (!text) {
+      const finishReason = data?.candidates?.[0]?.finishReason || 'EMPTY_OUTPUT';
+      console.warn(`Gemini API (${model}) returned empty text (${finishReason})`);
+      return { text: null, status: 200, reason: finishReason };
+    }
+    return { text, status: res.status, reason: 'ok' };
   } catch (err) {
-    console.warn(`Gemini API (${model}) error:`, err?.name || err?.message || 'failed');
-    return { text: null, status: 0 };
+    const reason = err?.name || err?.message || 'network_error';
+    console.warn(`Gemini API (${model}) error:`, reason);
+    return { text: null, status: 0, reason };
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function callGemini(message, history) {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+async function callGemini(message, history, attempts) {
+  const apiKey = cleanEnv('GEMINI_API_KEY');
   if (!apiKey) return null;
 
-  const primary = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-  const models = process.env.GEMINI_MODEL?.trim() ? [primary] : [primary, 'gemini-2.0-flash'];
+  const pinned = cleanEnv('GEMINI_MODEL');
+  const candidates = pinned
+    ? [pinned, 'gemini-2.5-flash', 'gemini-2.0-flash']
+    : ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+  const models = [...new Set(candidates)];
 
   for (const model of models) {
-    const out = await callGeminiModel(apiKey, model, message, history);
+    let out = await callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero: true });
+    if (!out.text && out.status === 400 && model.includes('2.5')) {
+      out = await callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero: false });
+    }
     if (out.text) return out.text;
+    attempts.push({ provider: 'gemini', model, status: out.status, reason: out.reason });
     if (out.status === 401 || out.status === 403 || out.status === 429) break;
+    if (out.status === 400 && /API_KEY_INVALID|API key not valid/i.test(String(out.reason))) break;
   }
   return null;
 }
 
-async function callOpenAI(message, history) {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
-  if (!apiKey) return null;
-  const baseUrl = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
-  const model = process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini';
-
+async function callOpenAIModel(apiKey, baseUrl, model, message, history, { useCompletionTokens = false, includeTemp = true } = {}) {
   const messages = [{ role: 'system', content: SYSTEM_PROMPT }];
   for (const turn of history.slice(-8)) {
     messages.push({
@@ -200,6 +229,11 @@ async function callOpenAI(message, history) {
     });
   }
   messages.push({ role: 'user', content: message });
+
+  const payload = { model, messages };
+  if (includeTemp) payload.temperature = 0.7;
+  if (useCompletionTokens) payload.max_completion_tokens = 500;
+  else payload.max_tokens = 500;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12_000);
@@ -211,26 +245,47 @@ async function callOpenAI(message, history) {
         Authorization: `Bearer ${apiKey}`
       },
       signal: controller.signal,
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0.7,
-        max_tokens: 260
-      })
+      body: JSON.stringify(payload)
     });
     if (!res.ok) {
-      console.warn(`OpenAI API (${model}) returned status ${res.status}`);
-      return null;
+      const errBody = await res.json().catch(() => null);
+      const reason = errBody?.error?.code || errBody?.error?.message?.slice(0, 80) || `HTTP_${res.status}`;
+      console.warn(`OpenAI API (${model}) returned status ${res.status}: ${reason}`);
+      return { text: null, status: res.status, reason };
     }
     const data = await res.json();
     const text = data?.choices?.[0]?.message?.content?.trim();
-    return text || null;
+    if (!text) return { text: null, status: 200, reason: 'EMPTY_OUTPUT' };
+    return { text, status: res.status, reason: 'ok' };
   } catch (err) {
-    console.warn(`OpenAI API (${model}) error:`, err?.name || err?.message || 'failed');
-    return null;
+    const reason = err?.name || err?.message || 'network_error';
+    console.warn(`OpenAI API (${model}) error:`, reason);
+    return { text: null, status: 0, reason };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function callOpenAI(message, history, attempts) {
+  const apiKey = cleanEnv('OPENAI_API_KEY');
+  if (!apiKey) return null;
+  const baseUrl = (cleanEnv('OPENAI_BASE_URL') || 'https://api.openai.com/v1').replace(/\/+$/, '');
+  const pinned = cleanEnv('OPENAI_MODEL');
+  const models = [...new Set(pinned ? [pinned, 'gpt-4o-mini'] : ['gpt-4o-mini', 'gpt-4.1-mini'])];
+
+  for (const model of models) {
+    let out = await callOpenAIModel(apiKey, baseUrl, model, message, history);
+    if (!out.text && out.status === 400) {
+      out = await callOpenAIModel(apiKey, baseUrl, model, message, history, {
+        useCompletionTokens: true,
+        includeTemp: false
+      });
+    }
+    if (out.text) return out.text;
+    attempts.push({ provider: 'openai', model, status: out.status, reason: out.reason });
+    if (out.status === 401 || out.status === 403 || out.status === 429) break;
+  }
+  return null;
 }
 
 export async function generateCompanionReply(message, history = []) {
@@ -247,15 +302,17 @@ export async function generateCompanionReply(message, history = []) {
     };
   }
 
-  if (process.env.GEMINI_API_KEY?.trim()) {
-    const aiText = await callGemini(text, history);
+  const attempts = [];
+
+  if (cleanEnv('GEMINI_API_KEY')) {
+    const aiText = await callGemini(text, history, attempts);
     if (aiText) {
       return { reply: aiText, crisis: false, mood: detectedMood, provider: 'gemini' };
     }
   }
 
-  if (process.env.OPENAI_API_KEY?.trim()) {
-    const aiText = await callOpenAI(text, history);
+  if (cleanEnv('OPENAI_API_KEY')) {
+    const aiText = await callOpenAI(text, history, attempts);
     if (aiText) {
       return { reply: aiText, crisis: false, mood: detectedMood, provider: 'openai' };
     }
@@ -279,5 +336,11 @@ export async function generateCompanionReply(message, history = []) {
     }
   }
 
-  return { reply, crisis: false, mood: detectedMood, provider: 'builtin' };
+  return {
+    reply,
+    crisis: false,
+    mood: detectedMood,
+    provider: 'builtin',
+    attempts: attempts.length ? attempts : undefined
+  };
 }

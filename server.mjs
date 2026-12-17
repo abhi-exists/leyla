@@ -1150,6 +1150,7 @@ async function handleApi(req, res, url) {
         crisis: out.crisis,
         mood: out.mood,
         provider: out.provider,
+        attempts: out.attempts,
         created_at: tBot
       });
     }
