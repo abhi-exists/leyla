@@ -40,8 +40,15 @@ const RETENTION_DAYS = Math.max(7, Number(process.env.RETENTION_DAYS || 90));
 const APP_NAME = 'Leyla';
 const CONSENT_VERSION = 'v2-2026-12-17';
 const IS_PROD = process.env.NODE_ENV === 'production';
+const IS_SERVERLESS = !!process.env.VERCEL;
 const CONTACT_EMAIL = process.env.CONTACT_EMAIL || 'privacy@leyla.care';
 const APP_URL = process.env.APP_URL || '';
+
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || '';
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const SUPABASE_ENABLED = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
+const GOOGLE_AUTH_ENABLED = SUPABASE_ENABLED && process.env.SUPABASE_GOOGLE_ENABLED !== 'false';
 
 const db = await createDatabase({
   databaseUrl: DATABASE_URL,
@@ -54,15 +61,16 @@ const uid = (prefix = 'id') => `${prefix}_${crypto.randomBytes(12).toString('hex
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 function securityHeaders() {
+  const connectExtra = SUPABASE_URL ? ` ${SUPABASE_URL} wss://${new URL(SUPABASE_URL).host}` : '';
   const headers = {
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
     'Cross-Origin-Resource-Policy': 'same-origin',
     'Content-Security-Policy':
-      "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; script-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      `default-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; script-src 'self'; connect-src 'self'${connectExtra}; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
   };
   if (IS_PROD) {
     headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
@@ -151,11 +159,11 @@ function verifyPassword(password, salt, hash) {
 }
 
 function getClientIp(req) {
-  if (process.env.TRUST_PROXY === 'true' || IS_PROD) {
+  if (process.env.TRUST_PROXY === 'true' || IS_PROD || IS_SERVERLESS) {
     const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
     if (fwd) return fwd;
   }
-  return String(req.socket.remoteAddress || 'unknown');
+  return String(req.socket?.remoteAddress || 'unknown');
 }
 
 async function createSession(userId, req) {
@@ -177,7 +185,117 @@ async function createSession(userId, req) {
   return { token, expires };
 }
 
+/* Supabase Auth token verification + 30s cache */
+const tokenCache = new Map();
+let customSupabaseVerifier = null;
+export function setSupabaseVerifier(fn) {
+  customSupabaseVerifier = fn;
+}
+
+async function verifySupabaseToken(token) {
+  if (!token) return null;
+  const cacheKey = sha256(token);
+  const cached = tokenCache.get(cacheKey);
+  if (cached && cached.exp > Date.now()) {
+    return cached.user;
+  }
+
+  let sbUser = null;
+  if (customSupabaseVerifier) {
+    sbUser = await customSupabaseVerifier(token);
+  } else if (SUPABASE_ENABLED) {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${token}`
+      }
+    });
+    if (res.ok) {
+      sbUser = await res.json();
+    }
+  }
+
+  if (!sbUser || !sbUser.id || !sbUser.email) {
+    tokenCache.delete(cacheKey);
+    return null;
+  }
+
+  if (tokenCache.size > 1000) tokenCache.clear();
+  tokenCache.set(cacheKey, { user: sbUser, exp: Date.now() + 30_000 });
+  return sbUser;
+}
+
+async function ensureSupabaseUserRow(sbUser) {
+  const email = String(sbUser.email || '').toLowerCase().trim();
+  let user = await db.get('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', sbUser.id);
+  if (!user && email) {
+    user = await db.get('SELECT * FROM users WHERE email = ? AND deleted_at IS NULL', email);
+  }
+
+  const meta = sbUser.user_metadata || {};
+  const metaName = sanitizeText(meta.display_name || meta.full_name || meta.name || '', 60);
+  const fallbackName = email.split('@')[0] || 'Friend';
+  const t = nowISO();
+
+  if (!user) {
+    const consentAt = t;
+    const provider = sbUser.app_metadata?.provider || 'supabase';
+    await db.run(
+      `INSERT INTO users (id, email, display_name, password_hash, salt, auth_provider, theme_preference, consent_at, consent_version, created_at, updated_at)
+       VALUES (?, ?, ?, NULL, NULL, ?, 'auto', ?, ?, ?, ?)`,
+      sbUser.id,
+      email,
+      metaName || fallbackName,
+      provider,
+      consentAt,
+      CONSENT_VERSION,
+      t,
+      t
+    );
+    await db.run(
+      'INSERT INTO consent_log (id, user_id, consent_version, accepted, details, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      uid('cns'),
+      sbUser.id,
+      CONSENT_VERSION,
+      1,
+      JSON.stringify({ source: `supabase:${provider}` }),
+      t
+    );
+    user = await db.get('SELECT * FROM users WHERE id = ?', sbUser.id);
+  } else if (!user.consent_at) {
+    await db.run('UPDATE users SET consent_at = ?, consent_version = ?, updated_at = ? WHERE id = ?', t, CONSENT_VERSION, t, user.id);
+    user.consent_at = t;
+    user.consent_version = CONSENT_VERSION;
+  }
+  return user;
+}
+
+async function deleteSupabaseAuthUser(userId) {
+  if (!SUPABASE_ENABLED || !SUPABASE_SERVICE_ROLE_KEY) return;
+  try {
+    await fetch(`${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+      headers: {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`
+      }
+    });
+  } catch (err) {
+    console.error('Supabase admin user delete error:', err);
+  }
+}
+
 async function getAuth(req) {
+  const authHeader = String(req.headers.authorization || '');
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+
+  if (bearerToken && (SUPABASE_ENABLED || customSupabaseVerifier)) {
+    const sbUser = await verifySupabaseToken(bearerToken);
+    if (!sbUser) return null;
+    const user = await ensureSupabaseUserRow(sbUser);
+    return user ? { user, sessionId: null, provider: 'supabase', token: bearerToken } : null;
+  }
+
   const cookies = parseCookies(req);
   const token = cookies.leyla_session;
   if (!token) return null;
@@ -194,7 +312,7 @@ async function getAuth(req) {
     await db.run('DELETE FROM sessions WHERE id = ?', row.session_id);
     return null;
   }
-  return { user: row, sessionId: row.session_id };
+  return { user: row, sessionId: row.session_id, provider: 'local' };
 }
 
 async function requireAuth(req, res) {
@@ -214,8 +332,10 @@ function requireConsent(auth, res) {
   return true;
 }
 
+let lastCleanupAt = 0;
 async function cleanup() {
   try {
+    lastCleanupAt = Date.now();
     const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
     await db.run('DELETE FROM sessions WHERE expires_at < ?', nowISO());
     await db.run('DELETE FROM chat_messages WHERE created_at < ?', cutoff);
@@ -226,11 +346,16 @@ async function cleanup() {
     console.error('Cleanup error:', err);
   }
 }
-const cleanupTimer = setInterval(cleanup, 6 * 60 * 60 * 1000);
-cleanupTimer.unref();
-cleanup();
+
+let cleanupTimer = null;
+if (!IS_SERVERLESS) {
+  cleanupTimer = setInterval(cleanup, 6 * 60 * 60 * 1000);
+  cleanupTimer.unref();
+  cleanup();
+}
 
 async function readBody(req, limit = 1024 * 64) {
+  if (req.body && typeof req.body === 'object') return req.body;
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -273,6 +398,7 @@ function getUserPublic(user) {
     id: user.id,
     email: user.email,
     displayName: user.display_name || fallbackName,
+    authProvider: user.auth_provider || 'local',
     themePreference: user.theme_preference || 'auto',
     consentAt: user.consent_at,
     consentVersion: user.consent_version,
@@ -353,6 +479,10 @@ async function handleApi(req, res, url) {
   const ip = getClientIp(req);
   rateLimit(ip, url.pathname);
 
+  if (IS_SERVERLESS && Date.now() - lastCleanupAt > 60 * 60_000) {
+    cleanup().catch(() => {});
+  }
+
   if (!verifyOrigin(req)) {
     return json(res, 403, { error: 'forbidden_origin', message: 'Cross-origin request blocked.' });
   }
@@ -363,6 +493,7 @@ async function handleApi(req, res, url) {
       ok: true,
       service: APP_NAME,
       db: db.mode,
+      auth: SUPABASE_ENABLED ? 'supabase' : 'local',
       ai: getAiProvider(),
       uptimeSeconds: Math.round(process.uptime()),
       time: nowISO()
@@ -376,11 +507,18 @@ async function handleApi(req, res, url) {
       consentVersion: CONSENT_VERSION,
       retentionDays: RETENTION_DAYS,
       contactEmail: CONTACT_EMAIL,
-      aiProvider: getAiProvider()
+      aiProvider: getAiProvider(),
+      authMode: SUPABASE_ENABLED ? 'supabase' : 'local',
+      supabaseUrl: SUPABASE_URL || null,
+      supabaseAnonKey: SUPABASE_ANON_KEY || null,
+      googleAuthEnabled: GOOGLE_AUTH_ENABLED
     });
   }
 
   if (method === 'POST' && url.pathname === '/api/auth/signup') {
+    if (SUPABASE_ENABLED) {
+      return json(res, 400, { error: 'use_supabase_auth', message: 'Use Supabase authentication.' });
+    }
     const body = await readBody(req);
     const email = String(body.email || '').toLowerCase().trim();
     const password = String(body.password || '');
@@ -406,14 +544,13 @@ async function handleApi(req, res, url) {
     const id = uid('usr');
     const t = nowISO();
     await db.run(
-      `INSERT INTO users (id, email, display_name, password_hash, salt, theme_preference, consent_at, consent_version, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (id, email, display_name, password_hash, salt, auth_provider, theme_preference, consent_at, consent_version, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'local', 'auto', ?, ?, ?, ?)`,
       id,
       email,
       displayName,
       hash,
       salt,
-      'auto',
       t,
       CONSENT_VERSION,
       t,
@@ -441,6 +578,9 @@ async function handleApi(req, res, url) {
   }
 
   if (method === 'POST' && url.pathname === '/api/auth/login') {
+    if (SUPABASE_ENABLED) {
+      return json(res, 400, { error: 'use_supabase_auth', message: 'Use Supabase authentication.' });
+    }
     const body = await readBody(req);
     const email = String(body.email || '').toLowerCase().trim();
     const password = String(body.password || '');
@@ -464,7 +604,7 @@ async function handleApi(req, res, url) {
 
   if (method === 'POST' && url.pathname === '/api/auth/logout') {
     const auth = await getAuth(req);
-    if (auth) await db.run('DELETE FROM sessions WHERE id = ?', auth.sessionId);
+    if (auth && auth.sessionId) await db.run('DELETE FROM sessions WHERE id = ?', auth.sessionId);
     clearCookie(res, req, 'leyla_session');
     return json(res, 200, { ok: true });
   }
@@ -480,6 +620,9 @@ async function handleApi(req, res, url) {
   if (method === 'POST' && url.pathname === '/api/auth/change-password') {
     const auth = await requireAuth(req, res);
     if (!auth) return;
+    if (auth.provider === 'supabase') {
+      return json(res, 400, { error: 'managed_by_supabase', message: 'Password updates are handled directly through Supabase Auth.' });
+    }
     const body = await readBody(req);
     const currentPassword = String(body.currentPassword || '');
     const newPassword = String(body.newPassword || '');
@@ -523,7 +666,12 @@ async function handleApi(req, res, url) {
     if (method === 'DELETE') {
       const auth = await requireAuth(req, res);
       if (!auth) return;
-      await db.run('DELETE FROM users WHERE id = ?', auth.user.id);
+      const userId = auth.user.id;
+      await db.run('DELETE FROM users WHERE id = ?', userId);
+      if (auth.provider === 'supabase') {
+        if (auth.token) tokenCache.delete(sha256(auth.token));
+        await deleteSupabaseAuthUser(userId);
+      }
       clearCookie(res, req, 'leyla_session');
       return json(res, 200, { ok: true, deleted: true });
     }
@@ -1025,7 +1173,7 @@ function serveStatic(req, res, url) {
   return true;
 }
 
-const server = http.createServer(async (req, res) => {
+export async function handleRequest(req, res) {
   try {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     if (url.pathname.startsWith('/api/')) {
@@ -1044,11 +1192,13 @@ const server = http.createServer(async (req, res) => {
       return json(res, status, { error: err.code || 'error', message });
     }
   }
-});
+}
+
+const server = http.createServer(handleRequest);
 
 async function shutdown(signal) {
   console.log(`Received ${signal}, closing ${APP_NAME} server...`);
-  clearInterval(cleanupTimer);
+  if (cleanupTimer) clearInterval(cleanupTimer);
   server.close(async () => {
     try {
       await db.close();
@@ -1064,7 +1214,9 @@ if (isMain) {
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));
   server.listen(PORT, HOST, () => {
-    console.log(`${APP_NAME} server running on http://${HOST}:${PORT} (db=${db.mode}, ai=${getAiProvider()})`);
+    console.log(
+      `${APP_NAME} server running on http://${HOST}:${PORT} (db=${db.mode}, auth=${SUPABASE_ENABLED ? 'supabase' : 'local'}, ai=${getAiProvider()})`
+    );
   });
 }
 

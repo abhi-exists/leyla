@@ -455,9 +455,9 @@
 
               <h3>Change password</h3>
               <form id="passwordForm" style="margin-top:12px">
-                <div class="field">
+                <div class="field" id="curPwField">
                   <label for="curPwInput">Current password</label>
-                  <input class="input" id="curPwInput" type="password" autocomplete="current-password" required>
+                  <input class="input" id="curPwInput" type="password" autocomplete="current-password">
                 </div>
                 <div class="field">
                   <label for="newPwInput">New password (8+ characters)</label>
@@ -507,6 +507,8 @@
     <p><b>181</b> Women Helpline · <b>1098</b> Child Helpline · <b>14567</b> Elderline · <b>14446</b> Nasha Mukt</p>
   </div>
 
+  <script src="/vendor/supabase.js" defer></script>
+  <script src="/auth-client.js" defer></script>
   <script src="/dashboard.js" defer></script>
 </body>
 </html>

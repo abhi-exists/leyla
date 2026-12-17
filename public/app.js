@@ -23,35 +23,24 @@ function setStatus(id, msg, type = '') {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-    credentials: 'same-origin',
-    ...opts
-  });
-  const ct = res.headers.get('content-type') || '';
-  const data = ct.includes('application/json') ? await res.json().catch(() => null) : await res.text();
-  if (!res.ok) {
-    const msg = (data && (data.message || data.error)) || `Request failed (${res.status})`;
-    const err = new Error(msg);
-    err.status = res.status;
-    err.data = data;
-    throw err;
-  }
-  return data;
+  return window.LeylaAuth.api(path, opts);
 }
 
 /* Auth modal & tab state */
 function switchAuthTab(mode) {
   const isSignup = mode === 'signup';
+  const isReset = mode === 'reset';
   $('#tabLogin')?.setAttribute('aria-selected', String(!isSignup));
   $('#tabSignup')?.setAttribute('aria-selected', String(isSignup));
   const lf = $('#loginForm');
   const sf = $('#signupForm');
-  if (lf) lf.hidden = isSignup;
+  const rf = $('#resetForm');
+  if (lf) lf.hidden = isSignup || isReset;
   if (sf) sf.hidden = !isSignup;
+  if (rf) rf.hidden = !isReset;
   setStatus('#authStatus', '');
   setTimeout(() => {
-    (isSignup ? $('#signupName') : $('#loginEmail'))?.focus();
+    (isSignup ? $('#signupName') : isReset ? $('#resetEmail') : $('#loginEmail'))?.focus();
   }, 40);
 }
 
@@ -123,6 +112,17 @@ document.addEventListener('keydown', (e) => {
 });
 $('#tabLogin')?.addEventListener('click', () => switchAuthTab('login'));
 $('#tabSignup')?.addEventListener('click', () => switchAuthTab('signup'));
+$('#forgotPwLink')?.addEventListener('click', () => switchAuthTab('reset'));
+$('#backToLoginBtn')?.addEventListener('click', () => switchAuthTab('login'));
+
+$('#googleAuthBtn')?.addEventListener('click', async () => {
+  try {
+    setStatus('#authStatus', 'Redirecting to Google...');
+    await window.LeylaAuth.signInWithGoogle();
+  } catch (err) {
+    setStatus('#authStatus', err.message || 'Could not start Google sign-in.', 'err');
+  }
+});
 
 $('#loginForm')?.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -132,12 +132,28 @@ $('#loginForm')?.addEventListener('submit', async (e) => {
     setStatus('#authStatus', 'Signing in...');
     const email = $('#loginEmail').value.trim();
     const password = $('#loginPassword').value;
-    const d = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    const d = await window.LeylaAuth.signInWithEmail(email, password);
     state.user = d.user;
     setStatus('#authStatus', 'Signed in. Opening your dashboard...', 'ok');
     location.href = '/dashboard';
   } catch (err) {
     setStatus('#authStatus', err.message || 'Could not sign in.', 'err');
+    btn.disabled = false;
+  }
+});
+
+$('#resetForm')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('#resetSubmitBtn');
+  try {
+    btn.disabled = true;
+    setStatus('#authStatus', 'Sending reset link...');
+    const email = $('#resetEmail').value.trim();
+    await window.LeylaAuth.sendPasswordReset(email);
+    setStatus('#authStatus', 'Reset email sent. Check your inbox and open the link.', 'ok');
+  } catch (err) {
+    setStatus('#authStatus', err.message || 'Could not send reset email.', 'err');
+  } finally {
     btn.disabled = false;
   }
 });
@@ -155,10 +171,12 @@ $('#signupForm')?.addEventListener('submit', async (e) => {
     const displayName = $('#signupName').value.trim();
     const email = $('#signupEmail').value.trim();
     const password = $('#signupPassword').value;
-    const d = await api('/api/auth/signup', {
-      method: 'POST',
-      body: JSON.stringify({ displayName, email, password, consent: true })
-    });
+    const d = await window.LeylaAuth.signUpWithEmail({ displayName, email, password, consent: true });
+    if (d.needsEmailConfirmation) {
+      setStatus('#authStatus', 'Account created! Please confirm the link sent to your email, then sign in.', 'ok');
+      btn.disabled = false;
+      return;
+    }
     state.user = d.user;
     setStatus('#authStatus', 'Account ready. Opening your dashboard...', 'ok');
     location.href = '/dashboard';
@@ -396,6 +414,14 @@ $$('.drag').forEach((el) => {
 /* Init session & URL params */
 async function init() {
   try {
+    const cfg = await window.LeylaAuth.getConfig();
+    if (cfg.authMode === 'supabase') {
+      await window.LeylaAuth.getSupabase();
+      const forgotLink = $('#forgotPwLink');
+      if (forgotLink) forgotLink.hidden = false;
+      const oauthBlock = $('#oauthBlock');
+      if (oauthBlock && cfg.googleAuthEnabled) oauthBlock.hidden = false;
+    }
     const d = await api('/api/me');
     state.user = d.user;
     if (state.user && state.user.themePreference && state.user.themePreference !== 'auto') {

@@ -10,7 +10,8 @@ process.env.DATA_DIR = tmpDir;
 process.env.NODE_ENV = 'test';
 process.env.PORT = '0';
 
-const { default: server, db } = await import('../server.mjs');
+const { default: server, db, setSupabaseVerifier } = await import('../server.mjs');
+const { default: vercelHandler } = await import('../api/index.js');
 
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const { port } = server.address();
@@ -177,4 +178,41 @@ test('Full end-to-end user lifecycle, dashboard KPIs, crisis guardrail, export, 
 
   const afterDel = await fetch(BASE + '/api/dashboard', { headers: { Cookie: cookie } });
   assert.equal(afterDel.status, 401);
+});
+
+test('Supabase Bearer token auto-provisions user and Vercel handler responds', async () => {
+  assert.equal(typeof vercelHandler, 'function');
+
+  setSupabaseVerifier(async (token) => {
+    if (token === 'valid-sb-jwt') {
+      return {
+        id: '00000000-0000-4000-8000-000000000001',
+        email: 'rohan@example.com',
+        app_metadata: { provider: 'google' },
+        user_metadata: { full_name: 'Rohan Sharma' }
+      };
+    }
+    return null;
+  });
+
+  try {
+    const unauth = await fetch(BASE + '/api/dashboard', {
+      headers: { Authorization: 'Bearer bad-token' }
+    });
+    assert.equal(unauth.status, 401);
+
+    const dashRes = await fetch(BASE + '/api/dashboard', {
+      headers: { Authorization: 'Bearer valid-sb-jwt' }
+    });
+    assert.equal(dashRes.status, 200);
+    const dash = await dashRes.json();
+    assert.equal(dash.user.email, 'rohan@example.com');
+    assert.equal(dash.user.displayName, 'Rohan Sharma');
+    assert.equal(dash.user.authProvider, 'google');
+
+    const vendorRes = await fetch(BASE + '/vendor/supabase.js');
+    assert.equal(vendorRes.status, 200);
+  } finally {
+    setSupabaseVerifier(null);
+  }
 });

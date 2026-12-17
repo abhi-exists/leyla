@@ -40,21 +40,7 @@ function escapeHtml(s = '') {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-    credentials: 'same-origin',
-    ...opts
-  });
-  const ct = res.headers.get('content-type') || '';
-  const data = ct.includes('application/json') ? await res.json().catch(() => null) : await res.text();
-  if (!res.ok) {
-    const msg = (data && (data.message || data.error)) || `Request failed (${res.status})`;
-    const err = new Error(msg);
-    err.status = res.status;
-    err.data = data;
-    throw err;
-  }
-  return data;
+  return window.LeylaAuth.api(path, opts);
 }
 
 function todayISO() {
@@ -801,16 +787,13 @@ $('#profileForm')?.addEventListener('submit', async (e) => {
 $('#passwordForm')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    await api('/api/auth/change-password', {
-      method: 'POST',
-      body: JSON.stringify({
-        currentPassword: $('#curPwInput').value,
-        newPassword: $('#newPwInput').value
-      })
+    await window.LeylaAuth.updatePassword({
+      currentPassword: $('#curPwInput').value,
+      newPassword: $('#newPwInput').value
     });
     $('#curPwInput').value = '';
     $('#newPwInput').value = '';
-    setStatus('#pwStatus', 'Password updated. Other sessions signed out.', 'ok');
+    setStatus('#pwStatus', 'Password updated.', 'ok');
     showToast('Password updated');
   } catch (err) {
     setStatus('#pwStatus', err.message || 'Could not update password.', 'err');
@@ -819,9 +802,7 @@ $('#passwordForm')?.addEventListener('submit', async (e) => {
 
 $('#exportBtn')?.addEventListener('click', async () => {
   try {
-    const res = await fetch('/api/export', { credentials: 'same-origin' });
-    if (!res.ok) throw new Error('Export failed');
-    const blob = await res.blob();
+    const blob = await window.LeylaAuth.downloadExport();
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -837,12 +818,12 @@ $('#exportBtn')?.addEventListener('click', async () => {
 });
 
 $('#logoutBtn')?.addEventListener('click', async () => {
-  await api('/api/auth/logout', { method: 'POST' });
+  await window.LeylaAuth.signOut(false);
   location.href = '/';
 });
 
 $('#logoutAllBtn')?.addEventListener('click', async () => {
-  await api('/api/auth/logout-all', { method: 'POST' });
+  await window.LeylaAuth.signOut(true);
   location.href = '/';
 });
 
@@ -853,6 +834,7 @@ $('#deleteAccountBtn')?.addEventListener('click', async () => {
   }
   try {
     await api('/api/me', { method: 'DELETE' });
+    await window.LeylaAuth.signOut(false);
     location.href = '/';
   } catch (err) {
     setStatus('#deleteStatus', err.message || 'Deletion failed.', 'err');
@@ -888,10 +870,19 @@ async function loadDashboard() {
 }
 
 async function init() {
+  const cfg = await window.LeylaAuth.getConfig();
+  if (cfg.authMode === 'supabase') {
+    await window.LeylaAuth.getSupabase();
+    const curField = $('#curPwField');
+    if (curField) curField.hidden = true;
+  }
   const hashTab = (location.hash || '').replace('#', '');
   const validTabs = new Set(['overview', 'talk', 'journal', 'mood', 'breathe', 'safety', 'settings']);
   await loadDashboard();
-  if (validTabs.has(hashTab)) {
+  if (window.LeylaAuth.isRecoveryMode()) {
+    openTab('settings');
+    setStatus('#pwStatus', 'Enter your new password below to complete recovery.', 'ok');
+  } else if (validTabs.has(hashTab)) {
     openTab(hashTab);
   }
 }

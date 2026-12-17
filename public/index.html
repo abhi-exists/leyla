@@ -357,13 +357,39 @@
         <button type="button" role="tab" id="tabSignup" aria-selected="false">Create account</button>
       </div>
 
+      <div id="oauthBlock" hidden style="margin-bottom:14px">
+        <button class="btn q" id="googleAuthBtn" type="button" style="width:100%">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.7-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.2c-.2-.7-.4-1.5-.4-2.2s.1-1.5.4-2.2V6.7H1.2C.4 8.3 0 10.1 0 12s.4 3.7 1.2 5.3l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C17.9 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.7l4 3.1c1-2.9 3.6-5 6.8-5z"/></svg>
+          Continue with Google
+        </button>
+        <p style="font-size:.8rem;color:var(--mu);text-align:center;margin-top:8px">By continuing with Google, you agree to our <a href="/privacy" target="_blank" style="text-decoration:underline">Privacy Policy</a> &amp; <a href="/terms" target="_blank" style="text-decoration:underline">Terms</a>.</p>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:12px;color:var(--mu);font-size:.85rem">
+          <span style="flex:1;height:1px;background:var(--ln)"></span>
+          <span>or with email</span>
+          <span style="flex:1;height:1px;background:var(--ln)"></span>
+        </div>
+      </div>
+
       <form id="loginForm">
         <label for="loginEmail">Email</label>
         <input id="loginEmail" type="email" autocomplete="email" required placeholder="you@example.com">
-        <label for="loginPassword">Password</label>
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+          <label for="loginPassword">Password</label>
+          <button type="button" id="forgotPwLink" hidden style="background:none;border:0;color:var(--ac);font:600 .86rem var(--fb);cursor:pointer;text-decoration:underline;padding:0">Forgot password?</button>
+        </div>
         <input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Your password">
         <div style="margin-top:18px;display:flex;gap:10px;align-items:center">
           <button class="btn" id="loginSubmitBtn" type="submit" style="width:100%">Sign in &amp; open dashboard</button>
+        </div>
+      </form>
+
+      <form id="resetForm" hidden>
+        <p style="margin-bottom:10px">Enter your email address and we’ll send you a password reset link.</p>
+        <label for="resetEmail">Email</label>
+        <input id="resetEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+        <div style="margin-top:18px;display:flex;gap:10px">
+          <button class="btn" id="resetSubmitBtn" type="submit" style="flex:1">Send reset link</button>
+          <button class="btn q" id="backToLoginBtn" type="button">Back</button>
         </div>
       </form>
 
@@ -410,6 +436,8 @@
     <p><b>1930</b> Cyber fraud (Cyber helpline)</p>
   </div>
 
+  <script src="/vendor/supabase.js" defer></script>
+  <script src="/auth-client.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

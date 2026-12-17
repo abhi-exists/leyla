@@ -36,11 +36,12 @@ const SCHEMA_STATEMENTS = [
     id TEXT PRIMARY KEY,
     email TEXT UNIQUE NOT NULL,
     display_name TEXT NOT NULL DEFAULT '',
-    password_hash TEXT NOT NULL,
-    salt TEXT NOT NULL,
+    password_hash TEXT,
+    salt TEXT,
+    auth_provider TEXT NOT NULL DEFAULT 'local',
     theme_preference TEXT NOT NULL DEFAULT 'auto',
-    consent_at TEXT NOT NULL,
-    consent_version TEXT NOT NULL,
+    consent_at TEXT,
+    consent_version TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT
@@ -118,6 +119,7 @@ const SCHEMA_STATEMENTS = [
 function ensureSqliteColumns(sqliteDb) {
   const migrations = [
     ['users', 'display_name', "ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT ''"],
+    ['users', 'auth_provider', "ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'local'"],
     ['users', 'theme_preference', "ALTER TABLE users ADD COLUMN theme_preference TEXT NOT NULL DEFAULT 'auto'"],
     ['journal_entries', 'title', "ALTER TABLE journal_entries ADD COLUMN title TEXT NOT NULL DEFAULT ''"],
     ['mood_entries', 'note', "ALTER TABLE mood_entries ADD COLUMN note TEXT NOT NULL DEFAULT ''"],
@@ -142,31 +144,42 @@ export async function createDatabase({ databaseUrl, dataDir, dbPath }) {
           ? { rejectUnauthorized: false }
           : false;
 
+    const defaultMax = process.env.VERCEL ? 3 : 10;
     const pool = new Pool({
       connectionString: databaseUrl,
       ssl: useSsl,
-      max: Number(process.env.PG_POOL_MAX || 10),
-      idleTimeoutMillis: 30_000,
+      max: Number(process.env.PG_POOL_MAX || defaultMax),
+      idleTimeoutMillis: 20_000,
       connectionTimeoutMillis: 10_000
     });
 
+    let initPromise = null;
     const adapter = {
       mode: 'postgres',
       async init() {
-        const client = await pool.connect();
-        try {
-          for (const stmt of SCHEMA_STATEMENTS) {
-            await client.query(stmt);
+        if (initPromise) return initPromise;
+        initPromise = (async () => {
+          const client = await pool.connect();
+          try {
+            for (const stmt of SCHEMA_STATEMENTS) {
+              await client.query(stmt);
+            }
+            await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`);
+            await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'local'`);
+            await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_preference TEXT NOT NULL DEFAULT 'auto'`);
+            await client.query(`ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL`);
+            await client.query(`ALTER TABLE users ALTER COLUMN salt DROP NOT NULL`);
+            await client.query(`ALTER TABLE users ALTER COLUMN consent_at DROP NOT NULL`);
+            await client.query(`ALTER TABLE users ALTER COLUMN consent_version DROP NOT NULL`);
+            await client.query(`ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT ''`);
+            await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''`);
+            await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`);
+            await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''`);
+          } finally {
+            client.release();
           }
-          await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`);
-          await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_preference TEXT NOT NULL DEFAULT 'auto'`);
-          await client.query(`ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT ''`);
-          await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''`);
-          await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`);
-          await client.query(`ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''`);
-        } finally {
-          client.release();
-        }
+        })();
+        return initPromise;
       },
       async get(sql, ...params) {
         const { rows } = await pool.query(toPgParams(sql), params);
