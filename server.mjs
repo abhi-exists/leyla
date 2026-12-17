@@ -77,6 +77,9 @@ const db = {
   get mode() {
     return dbInstance ? dbInstance.mode : DATABASE_URL ? 'postgres' : 'sqlite';
   },
+  get postgresErrorCode() {
+    return dbInstance?.postgresErrorCode || null;
+  },
   async get(sql, ...params) {
     return (await getDb()).get(sql, ...params);
   },
@@ -206,6 +209,46 @@ function getClientIp(req) {
     if (fwd) return fwd;
   }
   return String(req.socket?.remoteAddress || 'unknown');
+}
+
+const SESSION_SECRET =
+  process.env.SESSION_SECRET ||
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.DATABASE_URL ||
+  process.env.SUPABASE_ANON_KEY ||
+  crypto.createHash('sha256').update(__dirname).digest('hex');
+
+function signUserToken(user, expiresDate) {
+  const payload = {
+    id: user.id,
+    email: user.email,
+    display_name: user.display_name || '',
+    theme_preference: user.theme_preference || 'auto',
+    consent_at: user.consent_at || nowISO(),
+    consent_version: user.consent_version || CONSENT_VERSION,
+    created_at: user.created_at || nowISO(),
+    exp: expiresDate.getTime()
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyUserToken(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [encoded, sig] = token.split('.');
+  if (!encoded || !sig) return null;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expected, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!payload?.id || !payload?.email || Number(payload.exp || 0) < Date.now()) return null;
+    return payload;
+  } catch {
+    return null;
+  }
 }
 
 async function createSession(userId, req) {
@@ -349,7 +392,30 @@ async function getAuth(req) {
      WHERE s.token_hash = ? AND u.deleted_at IS NULL`,
     tokenHash
   );
-  if (!row) return null;
+  if (!row) {
+    if (IS_SERVERLESS && db.mode === 'sqlite' && cookies.leyla_user_token) {
+      const tokenUser = verifyUserToken(cookies.leyla_user_token);
+      if (tokenUser) {
+        const t = nowISO();
+        await db.run(
+          `INSERT INTO users (id, email, display_name, password_hash, salt, auth_provider, theme_preference, consent_at, consent_version, created_at, updated_at)
+           VALUES (?, ?, ?, NULL, NULL, 'local', ?, ?, ?, ?, ?)
+           ON CONFLICT (id) DO NOTHING`,
+          tokenUser.id,
+          tokenUser.email,
+          tokenUser.display_name || '',
+          tokenUser.theme_preference || 'auto',
+          tokenUser.consent_at || t,
+          tokenUser.consent_version || CONSENT_VERSION,
+          tokenUser.created_at || t,
+          t
+        );
+        const restored = await db.get('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', tokenUser.id);
+        if (restored) return { user: restored, sessionId: null, provider: 'local' };
+      }
+    }
+    return null;
+  }
   if (new Date(row.expires_at).getTime() < Date.now()) {
     await db.run('DELETE FROM sessions WHERE id = ?', row.session_id);
     return null;
@@ -546,7 +612,9 @@ async function handleApi(req, res, url) {
         ok: true,
         service: APP_NAME,
         db: db.mode,
-        auth: SUPABASE_ENABLED ? 'supabase' : 'local',
+        postgresFallback: Boolean(db.postgresErrorCode),
+        postgresErrorCode: db.postgresErrorCode || undefined,
+        auth: 'local',
         ai: getAiProvider(),
         uptimeSeconds: Math.round(process.uptime()),
         time: nowISO()
@@ -631,13 +699,21 @@ async function handleApi(req, res, url) {
     );
 
     const sess = await createSession(id, req);
+    const user = await db.get('SELECT * FROM users WHERE id = ?', id);
     setCookie(res, req, 'leyla_session', sess.token, {
       httpOnly: true,
       sameSite: 'Lax',
       expires: sess.expires,
       path: '/'
     });
-    const user = await db.get('SELECT * FROM users WHERE id = ?', id);
+    if (IS_SERVERLESS && db.mode === 'sqlite' && user) {
+      setCookie(res, req, 'leyla_user_token', signUserToken(user, sess.expires), {
+        httpOnly: true,
+        sameSite: 'Lax',
+        expires: sess.expires,
+        path: '/'
+      });
+    }
     return json(res, 201, { ok: true, user: getUserPublic(user) });
   }
 
@@ -659,6 +735,14 @@ async function handleApi(req, res, url) {
       expires: sess.expires,
       path: '/'
     });
+    if (IS_SERVERLESS && db.mode === 'sqlite') {
+      setCookie(res, req, 'leyla_user_token', signUserToken(user, sess.expires), {
+        httpOnly: true,
+        sameSite: 'Lax',
+        expires: sess.expires,
+        path: '/'
+      });
+    }
     await db.run('UPDATE users SET updated_at = ? WHERE id = ?', nowISO(), user.id);
     return json(res, 200, { ok: true, user: getUserPublic(user) });
   }
@@ -667,6 +751,7 @@ async function handleApi(req, res, url) {
     const auth = await getAuth(req);
     if (auth && auth.sessionId) await db.run('DELETE FROM sessions WHERE id = ?', auth.sessionId);
     clearCookie(res, req, 'leyla_session');
+    clearCookie(res, req, 'leyla_user_token');
     return json(res, 200, { ok: true });
   }
 
@@ -675,6 +760,7 @@ async function handleApi(req, res, url) {
     if (!auth) return;
     await db.run('DELETE FROM sessions WHERE user_id = ?', auth.user.id);
     clearCookie(res, req, 'leyla_session');
+    clearCookie(res, req, 'leyla_user_token');
     return json(res, 200, { ok: true });
   }
 
@@ -734,6 +820,7 @@ async function handleApi(req, res, url) {
         await deleteSupabaseAuthUser(userId);
       }
       clearCookie(res, req, 'leyla_session');
+      clearCookie(res, req, 'leyla_user_token');
       return json(res, 200, { ok: true, deleted: true });
     }
   }

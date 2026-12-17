@@ -151,6 +151,13 @@ function decodeSafe(str) {
 
 function sanitizePostgresUrl(rawUrl, stripSslMode) {
   let s = String(rawUrl || '').trim();
+  if (/^DATABASE_URL\s*=/i.test(s)) {
+    s = s.slice(s.indexOf('=') + 1).trim();
+  }
+  if (/^psql\s+/i.test(s)) {
+    const m = s.match(/postgres(?:ql)?:\/\/[^\s'"]+/i);
+    if (m) s = m[0];
+  }
   if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
     s = s.slice(1, -1).trim();
   }
@@ -193,76 +200,86 @@ function sanitizePostgresUrl(rawUrl, stripSslMode) {
 }
 
 export async function createDatabase({ databaseUrl, dataDir, dbPath }) {
+  let postgresError = null;
   if (databaseUrl) {
-    const isLocal = /localhost|127\.0\.0\.1/i.test(databaseUrl);
-    const useSsl =
-      process.env.DATABASE_SSL === 'false'
-        ? false
-        : process.env.DATABASE_SSL === 'true' || !isLocal
-          ? { rejectUnauthorized: false }
-          : false;
+    let pool = null;
+    try {
+      const isLocal = /localhost|127\.0\.0\.1/i.test(databaseUrl);
+      const useSsl =
+        process.env.DATABASE_SSL === 'false'
+          ? false
+          : process.env.DATABASE_SSL === 'true' || !isLocal
+            ? { rejectUnauthorized: false }
+            : false;
 
-    const defaultMax = process.env.VERCEL ? 3 : 10;
-    const cleanDatabaseUrl = sanitizePostgresUrl(databaseUrl, !!useSsl);
-    const pool = new Pool({
-      connectionString: cleanDatabaseUrl,
-      ssl: useSsl,
-      max: Number(process.env.PG_POOL_MAX || defaultMax),
-      idleTimeoutMillis: 20_000,
-      connectionTimeoutMillis: 10_000
-    });
+      const defaultMax = process.env.VERCEL ? 3 : 10;
+      const cleanDatabaseUrl = sanitizePostgresUrl(databaseUrl, !!useSsl);
+      pool = new Pool({
+        connectionString: cleanDatabaseUrl,
+        ssl: useSsl,
+        max: Number(process.env.PG_POOL_MAX || defaultMax),
+        idleTimeoutMillis: 20_000,
+        connectionTimeoutMillis: 10_000
+      });
 
-    let initPromise = null;
-    const adapter = {
-      mode: 'postgres',
-      async init() {
-        if (initPromise) return initPromise;
-        initPromise = (async () => {
-          const client = await pool.connect();
-          try {
-            const migrationSql = [
-              ...SCHEMA_STATEMENTS,
-              `ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`,
-              `ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'local'`,
-              `ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_preference TEXT NOT NULL DEFAULT 'auto'`,
-              `ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL`,
-              `ALTER TABLE users ALTER COLUMN salt DROP NOT NULL`,
-              `ALTER TABLE users ALTER COLUMN consent_at DROP NOT NULL`,
-              `ALTER TABLE users ALTER COLUMN consent_version DROP NOT NULL`,
-              `ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT ''`,
-              `ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''`,
-              `ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`,
-              `ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''`
-            ].join(';\n');
-            await client.query(migrationSql);
-          } finally {
-            client.release();
-          }
-        })();
-        return initPromise;
-      },
-      async get(sql, ...params) {
-        const { rows } = await pool.query(toPgParams(sql), params);
-        return rows[0] || null;
-      },
-      async all(sql, ...params) {
-        const { rows } = await pool.query(toPgParams(sql), params);
-        return rows;
-      },
-      async run(sql, ...params) {
-        const res = await pool.query(toPgParams(sql), params);
-        return { changes: res.rowCount || 0 };
-      },
-      async ping() {
-        await pool.query('SELECT 1');
-        return true;
-      },
-      async close() {
-        await pool.end();
-      }
-    };
-    await adapter.init();
-    return adapter;
+      let initPromise = null;
+      const adapter = {
+        mode: 'postgres',
+        postgresErrorCode: null,
+        async init() {
+          if (initPromise) return initPromise;
+          initPromise = (async () => {
+            const client = await pool.connect();
+            try {
+              const migrationSql = [
+                ...SCHEMA_STATEMENTS,
+                `ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name TEXT NOT NULL DEFAULT ''`,
+                `ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'local'`,
+                `ALTER TABLE users ADD COLUMN IF NOT EXISTS theme_preference TEXT NOT NULL DEFAULT 'auto'`,
+                `ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL`,
+                `ALTER TABLE users ALTER COLUMN salt DROP NOT NULL`,
+                `ALTER TABLE users ALTER COLUMN consent_at DROP NOT NULL`,
+                `ALTER TABLE users ALTER COLUMN consent_version DROP NOT NULL`,
+                `ALTER TABLE journal_entries ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT ''`,
+                `ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS note TEXT NOT NULL DEFAULT ''`,
+                `ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]'`,
+                `ALTER TABLE mood_entries ADD COLUMN IF NOT EXISTS updated_at TEXT NOT NULL DEFAULT ''`
+              ].join(';\n');
+              await client.query(migrationSql);
+            } finally {
+              client.release();
+            }
+          })();
+          return initPromise;
+        },
+        async get(sql, ...params) {
+          const { rows } = await pool.query(toPgParams(sql), params);
+          return rows[0] || null;
+        },
+        async all(sql, ...params) {
+          const { rows } = await pool.query(toPgParams(sql), params);
+          return rows;
+        },
+        async run(sql, ...params) {
+          const res = await pool.query(toPgParams(sql), params);
+          return { changes: res.rowCount || 0 };
+        },
+        async ping() {
+          await pool.query('SELECT 1');
+          return true;
+        },
+        async close() {
+          await pool.end();
+        }
+      };
+      await adapter.init();
+      return adapter;
+    } catch (err) {
+      postgresError = err;
+      if (pool) await pool.end().catch(() => {});
+      if (!process.env.VERCEL) throw err;
+      console.error('Postgres unavailable on Vercel, falling back to /tmp SQLite:', err?.code || err?.message);
+    }
   }
 
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -278,6 +295,7 @@ export async function createDatabase({ databaseUrl, dataDir, dbPath }) {
 
   return {
     mode: 'sqlite',
+    postgresErrorCode: postgresError?.code || null,
     async init() {},
     async get(sql, ...params) {
       return sqlite.prepare(sql).get(...params) || null;
