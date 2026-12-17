@@ -161,7 +161,7 @@ async function discoverGeminiModels(apiKey) {
         (/exp|preview/i.test(n) ? -2 : 0);
       return score(b) - score(a) || b.localeCompare(a);
     });
-    return list.slice(0, 4);
+    return list.slice(0, 8);
   } catch {
     return [];
   } finally {
@@ -260,7 +260,7 @@ async function callGemini(message, history, attempts) {
         return out.text;
       }
       attempts.push({ provider: 'gemini', model, status: out.status, reason: out.reason });
-      if (out.status === 401 || out.status === 403 || out.status === 429) return false;
+      if (out.status === 401 || out.status === 403) return false;
       if (out.status === 400 && /API_KEY_INVALID|API key not valid/i.test(String(out.reason))) return false;
     }
     return null;
@@ -341,7 +341,7 @@ async function callOpenAI(message, history, attempts) {
     }
     if (out.text) return out.text;
     attempts.push({ provider: 'openai', model, status: out.status, reason: out.reason });
-    if (out.status === 401 || out.status === 403 || out.status === 429) break;
+    if (out.status === 401 || out.status === 403) break;
   }
   return null;
 }
