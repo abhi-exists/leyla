@@ -1164,7 +1164,7 @@ async function handleApi(req, res, url) {
     }
   }
 
-  return json(res, 404, { error: 'not_found', message: 'API endpoint not found.' });
+  return json(res, 404, { error: 'not_found', message: 'API endpoint not found.', path: url.pathname });
 }
 
 const MIME = {
