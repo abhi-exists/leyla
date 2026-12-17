@@ -3,7 +3,7 @@
   "version": 2,
   "functions": {
     "api/index.js": {
-      "maxDuration": 15,
+      "maxDuration": 10,
       "includeFiles": "{server.mjs,src/**}"
     }
   },

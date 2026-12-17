@@ -30,9 +30,10 @@ function loadEnvFile() {
 }
 loadEnvFile();
 
+const IS_SERVERLESS = !!process.env.VERCEL;
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR || (IS_SERVERLESS ? '/tmp/leyla-data' : path.join(__dirname, 'data'));
 const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'leyla.db');
 const DATABASE_URL = process.env.DATABASE_URL || '';
 const SESSION_DAYS = Math.max(1, Number(process.env.SESSION_DAYS || 30));
@@ -40,7 +41,6 @@ const RETENTION_DAYS = Math.max(7, Number(process.env.RETENTION_DAYS || 90));
 const APP_NAME = 'Leyla';
 const CONSENT_VERSION = 'v2-2026-12-17';
 const IS_PROD = process.env.NODE_ENV === 'production';
-const IS_SERVERLESS = !!process.env.VERCEL;
 const CONTACT_EMAIL = process.env.CONTACT_EMAIL || 'privacy@leyla.care';
 const APP_URL = process.env.APP_URL || '';
 
@@ -50,11 +50,52 @@ const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 const SUPABASE_ENABLED = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 const GOOGLE_AUTH_ENABLED = SUPABASE_ENABLED && process.env.SUPABASE_GOOGLE_ENABLED !== 'false';
 
-const db = await createDatabase({
-  databaseUrl: DATABASE_URL,
-  dataDir: DATA_DIR,
-  dbPath: DB_PATH
-});
+let dbInstance = null;
+let dbPromise = null;
+async function getDb() {
+  if (dbInstance) return dbInstance;
+  if (!dbPromise) {
+    dbPromise = createDatabase({
+      databaseUrl: DATABASE_URL,
+      dataDir: DATA_DIR,
+      dbPath: DB_PATH
+    })
+      .then((adapter) => {
+        dbInstance = adapter;
+        return adapter;
+      })
+      .catch((err) => {
+        dbPromise = null;
+        throw err;
+      });
+  }
+  return dbPromise;
+}
+
+const db = {
+  get mode() {
+    return dbInstance ? dbInstance.mode : DATABASE_URL ? 'postgres' : 'sqlite';
+  },
+  async get(sql, ...params) {
+    return (await getDb()).get(sql, ...params);
+  },
+  async all(sql, ...params) {
+    return (await getDb()).all(sql, ...params);
+  },
+  async run(sql, ...params) {
+    return (await getDb()).run(sql, ...params);
+  },
+  async ping() {
+    return (await getDb()).ping();
+  },
+  async close() {
+    if (dbInstance) {
+      await dbInstance.close();
+      dbInstance = null;
+      dbPromise = null;
+    }
+  }
+};
 
 const nowISO = () => new Date().toISOString();
 const uid = (prefix = 'id') => `${prefix}_${crypto.randomBytes(12).toString('hex')}`;
@@ -355,7 +396,17 @@ if (!IS_SERVERLESS) {
 }
 
 async function readBody(req, limit = 1024 * 64) {
-  if (req.body && typeof req.body === 'object') return req.body;
+  if (req.body !== undefined) {
+    if (typeof req.body === 'string') {
+      if (!req.body) return {};
+      try {
+        return JSON.parse(req.body);
+      } catch {
+        throw Object.assign(new Error('Invalid JSON'), { status: 400 });
+      }
+    }
+    if (typeof req.body === 'object' && req.body !== null) return req.body;
+  }
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -488,16 +539,29 @@ async function handleApi(req, res, url) {
   }
 
   if (method === 'GET' && url.pathname === '/api/health') {
-    await db.ping();
-    return json(res, 200, {
-      ok: true,
-      service: APP_NAME,
-      db: db.mode,
-      auth: SUPABASE_ENABLED ? 'supabase' : 'local',
-      ai: getAiProvider(),
-      uptimeSeconds: Math.round(process.uptime()),
-      time: nowISO()
-    });
+    try {
+      await db.ping();
+      return json(res, 200, {
+        ok: true,
+        service: APP_NAME,
+        db: db.mode,
+        auth: SUPABASE_ENABLED ? 'supabase' : 'local',
+        ai: getAiProvider(),
+        uptimeSeconds: Math.round(process.uptime()),
+        time: nowISO()
+      });
+    } catch (err) {
+      console.error('Health check DB error:', err);
+      return json(res, 503, {
+        ok: false,
+        service: APP_NAME,
+        db: db.mode,
+        auth: SUPABASE_ENABLED ? 'supabase' : 'local',
+        error: 'database_unavailable',
+        message: IS_PROD ? 'Database connection failed.' : err.message,
+        time: nowISO()
+      });
+    }
   }
 
   if (method === 'GET' && url.pathname === '/api/config') {
