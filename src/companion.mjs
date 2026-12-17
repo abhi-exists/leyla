@@ -136,6 +136,39 @@ function pickNonRepeating(options, lastReply) {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
+let cachedGeminiModel = null;
+let cachedGeminiModelAt = 0;
+
+async function discoverGeminiModels(apiKey) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = (data?.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((name) => name && !/embedding|tts|image|imagen|veo|aqa|robotics|audio|computer-use/i.test(name));
+
+    list.sort((a, b) => {
+      const score = (n) =>
+        (n === 'gemini-flash-latest' ? 100 : 0) +
+        (/flash/i.test(n) ? 50 : 0) +
+        (/lite/i.test(n) ? -5 : 0) +
+        (/pro/i.test(n) ? 10 : 0) +
+        (/exp|preview/i.test(n) ? -2 : 0);
+      return score(b) - score(a) || b.localeCompare(a);
+    });
+    return list.slice(0, 4);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero = true } = {}) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
@@ -148,11 +181,12 @@ async function callGeminiModel(apiKey, model, message, history, { useThinkingBud
   }
   contents.push({ role: 'user', parts: [{ text: message }] });
 
+  const isThinkingModel = /gemini-(2\.5|3)/i.test(model);
   const generationConfig = {
     temperature: 0.7,
-    maxOutputTokens: model.includes('2.5') ? 800 : 500
+    maxOutputTokens: isThinkingModel ? 900 : 500
   };
-  if (useThinkingBudgetZero && model.includes('2.5')) {
+  if (useThinkingBudgetZero && /gemini-2\.5/i.test(model)) {
     generationConfig.thinkingConfig = { thinkingBudget: 0 };
   }
 
@@ -202,20 +236,44 @@ async function callGemini(message, history, attempts) {
   if (!apiKey) return null;
 
   const pinned = cleanEnv('GEMINI_MODEL');
-  const candidates = pinned
-    ? [pinned, 'gemini-2.5-flash', 'gemini-2.0-flash']
-    : ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
-  const models = [...new Set(candidates)];
+  const freshCache = cachedGeminiModel && Date.now() - cachedGeminiModelAt < 30 * 60_000 ? cachedGeminiModel : null;
+  const staticCandidates = [
+    freshCache,
+    pinned,
+    'gemini-flash-latest',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite'
+  ].filter(Boolean);
+  const tried = new Set();
 
-  for (const model of models) {
-    let out = await callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero: true });
-    if (!out.text && out.status === 400 && model.includes('2.5')) {
-      out = await callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero: false });
+  const tryModels = async (models) => {
+    for (const model of models) {
+      if (tried.has(model)) continue;
+      tried.add(model);
+      let out = await callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero: true });
+      if (!out.text && out.status === 400 && /gemini-2\.5/i.test(model)) {
+        out = await callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero: false });
+      }
+      if (out.text) {
+        cachedGeminiModel = model;
+        cachedGeminiModelAt = Date.now();
+        return out.text;
+      }
+      attempts.push({ provider: 'gemini', model, status: out.status, reason: out.reason });
+      if (out.status === 401 || out.status === 403 || out.status === 429) return false;
+      if (out.status === 400 && /API_KEY_INVALID|API key not valid/i.test(String(out.reason))) return false;
     }
-    if (out.text) return out.text;
-    attempts.push({ provider: 'gemini', model, status: out.status, reason: out.reason });
-    if (out.status === 401 || out.status === 403 || out.status === 429) break;
-    if (out.status === 400 && /API_KEY_INVALID|API key not valid/i.test(String(out.reason))) break;
+    return null;
+  };
+
+  const firstPass = await tryModels(staticCandidates);
+  if (firstPass === false) return null;
+  if (typeof firstPass === 'string') return firstPass;
+
+  const discovered = await discoverGeminiModels(apiKey);
+  if (discovered.length) {
+    const secondPass = await tryModels(discovered);
+    if (typeof secondPass === 'string') return secondPass;
   }
   return null;
 }
