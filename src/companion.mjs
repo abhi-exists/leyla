@@ -169,7 +169,7 @@ async function discoverGeminiModels(apiKey) {
   }
 }
 
-async function callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero = true } = {}) {
+async function callGeminiModel(apiKey, model, message, history, { useThinkingConfig = true, timeoutMs = 5000 } = {}) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const contents = [];
@@ -181,17 +181,22 @@ async function callGeminiModel(apiKey, model, message, history, { useThinkingBud
   }
   contents.push({ role: 'user', parts: [{ text: message }] });
 
-  const isThinkingModel = /gemini-(2\.5|3)/i.test(model);
+  const isGemini3OrLatest = /gemini-(3|flash-latest|pro-latest)/i.test(model);
+  const isGemini25 = /gemini-2\.5/i.test(model);
   const generationConfig = {
     temperature: 0.7,
-    maxOutputTokens: isThinkingModel ? 900 : 500
+    maxOutputTokens: isGemini3OrLatest || isGemini25 ? 700 : 500
   };
-  if (useThinkingBudgetZero && /gemini-2\.5/i.test(model)) {
-    generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  if (useThinkingConfig) {
+    if (isGemini3OrLatest) {
+      generationConfig.thinkingConfig = { thinkingLevel: 'MINIMAL' };
+    } else if (isGemini25) {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    }
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       method: 'POST',
@@ -231,7 +236,7 @@ async function callGeminiModel(apiKey, model, message, history, { useThinkingBud
   }
 }
 
-async function callGemini(message, history, attempts) {
+async function callGemini(message, history, attempts, deadlineMs) {
   const apiKey = cleanEnv('GEMINI_API_KEY');
   if (!apiKey) return null;
 
@@ -241,18 +246,30 @@ async function callGemini(message, history, attempts) {
     freshCache,
     pinned,
     'gemini-flash-latest',
-    'gemini-2.5-flash',
-    'gemini-2.5-flash-lite'
+    'gemini-3.6-flash',
+    'gemini-3.5-flash'
   ].filter(Boolean);
   const tried = new Set();
 
   const tryModels = async (models) => {
     for (const model of models) {
       if (tried.has(model)) continue;
+      const remaining = deadlineMs - Date.now();
+      if (remaining < 1200) return false;
       tried.add(model);
-      let out = await callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero: true });
-      if (!out.text && out.status === 400 && /gemini-2\.5/i.test(model)) {
-        out = await callGeminiModel(apiKey, model, message, history, { useThinkingBudgetZero: false });
+      const perAttemptMs = Math.min(4500, remaining);
+      let out = await callGeminiModel(apiKey, model, message, history, {
+        useThinkingConfig: true,
+        timeoutMs: perAttemptMs
+      });
+      if (!out.text && out.status === 400 && /gemini-(2\.5|3|flash-latest|pro-latest)/i.test(model)) {
+        const retryRemaining = deadlineMs - Date.now();
+        if (retryRemaining >= 1200) {
+          out = await callGeminiModel(apiKey, model, message, history, {
+            useThinkingConfig: false,
+            timeoutMs: Math.min(4500, retryRemaining)
+          });
+        }
       }
       if (out.text) {
         cachedGeminiModel = model;
@@ -270,6 +287,7 @@ async function callGemini(message, history, attempts) {
   if (firstPass === false) return null;
   if (typeof firstPass === 'string') return firstPass;
 
+  if (deadlineMs - Date.now() < 2000) return null;
   const discovered = await discoverGeminiModels(apiKey);
   if (discovered.length) {
     const secondPass = await tryModels(discovered);
@@ -294,7 +312,7 @@ async function callOpenAIModel(apiKey, baseUrl, model, message, history, { useCo
   else payload.max_tokens = 500;
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12_000);
+  const timer = setTimeout(() => controller.abort(), 5_000);
   try {
     const res = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
@@ -361,15 +379,17 @@ export async function generateCompanionReply(message, history = []) {
   }
 
   const attempts = [];
+  const hasOpenAI = Boolean(cleanEnv('OPENAI_API_KEY'));
+  const geminiDeadline = Date.now() + (hasOpenAI ? 5500 : 8000);
 
   if (cleanEnv('GEMINI_API_KEY')) {
-    const aiText = await callGemini(text, history, attempts);
+    const aiText = await callGemini(text, history, attempts, geminiDeadline);
     if (aiText) {
       return { reply: aiText, crisis: false, mood: detectedMood, provider: 'gemini' };
     }
   }
 
-  if (cleanEnv('OPENAI_API_KEY')) {
+  if (hasOpenAI) {
     const aiText = await callOpenAI(text, history, attempts);
     if (aiText) {
       return { reply: aiText, crisis: false, mood: detectedMood, provider: 'openai' };
